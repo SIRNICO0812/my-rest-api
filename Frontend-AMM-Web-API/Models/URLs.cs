@@ -51,6 +51,7 @@ public static class URLs
 	//Lokaler Anfang der URL
 	//public const string AnfangURL = $"http://semidangerously-embolismic-mandie.ngrok-free.dev/api";
 	public const string AnfangURL = $"http://localhost:5046/api";
+	//public const string AnfangURL = $"https://amm-api-7h6b.onrender.com//api";
 
 
 	//Anime

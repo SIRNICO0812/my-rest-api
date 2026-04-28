@@ -29,7 +29,7 @@ namespace Anime_Manga_Manwha_Web_API
                 app.UseSwaggerUI();
             }
 
-			app.UseHttpsRedirection();
+			//app.UseHttpsRedirection();
             app.UseAuthorization();
 
 
