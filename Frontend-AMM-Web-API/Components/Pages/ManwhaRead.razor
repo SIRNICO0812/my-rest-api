@@ -1,0 +1,568 @@
+﻿@page "/ManwhaRead"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<body>
+<!--<h3>Status: @ApiStatusService.Status</h3>-->
+
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+    <header>
+        MANWHA READ
+    </header>
+
+    <section>
+        <div id="messageBox" class="message">@TEST</div>
+
+        <!-- Suchfeld -->
+        <div class="SearchBox">
+            <input type="text" placeholder="Suche nach Name..." 
+                    @bind="searchTerm" 
+                    @bind:event="oninput"
+                    class="SearchBoxInput"/>
+
+            <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button> 
+
+            <!--<select class="MangaDatenBearbeitungButtons Center" @onchange="OnStatusChanged">
+                <option value="ONGOING" disabled="@(TableStatus == "ONGOING")" selected>ONGOING [@AnzahlManwhaOngoing]</option>
+                <option value="FINISHED" disabled="@(TableStatus == "FINISHED")">FINISHED [@AnzahlManwhaFinished]</option>
+            </select>-->
+
+            <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+            <button @onclick='() => ManwhaEditChange(false)' class="MangaDatenAddButton Center"><i class="fi fi-rr-add"></i></button>
+
+        </div>
+
+        <article class="AnzeigeDaten">
+            <table class="TableInhalt">
+                <thead>
+                    <tr>
+                        <th @onclick="() => SortTable(nameof(ManwhaReadInhalt.mWRNumber))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                        <th @onclick="() => SortTable(nameof(ManwhaReadInhalt.manwhaName))" class="TableWidth90 MobileInfo Center">Name</th>
+                    </tr>
+                </thead>
+                <tbody id="TableBody">
+                    @if (manwharead == null)
+                    {
+                        <tr>
+                            <td colspan="8">Es wird nach den Datensätzen gesucht.</td>
+                        </tr>
+                    }
+                    else if (manwharead.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8">Es wurden keine Datensätze gefunden.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var manwha in filteredManwharead)
+                        {
+                            <tr @onclick="() => SelectRow(manwha.mWRNumber)" style="cursor: pointer;" class="@GetRowClass(manwha.mWRNumber)">
+                                <td class="TableWidth10 MobileNonInfo Right">@manwha.mWRNumber</td>
+                                <td class="TableWidth90 MobileInfo Left">@manwha.manwhaName</td>
+                            </tr>
+
+                            bool isEditing = selectedManwha?.mWRNumber == manwha.mWRNumber;
+                        }
+                    }
+                </tbody>
+            </table>
+        </article>
+
+        @if (isExpandedEdit || isExpandedAdd)
+        {
+        <div class="popup-overlay" @onclick="CancelEdit">
+            <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+            <div class="popup-card" @onclick:stopPropagation="true">
+                <h2>@(ManwhaEdit == false ? "Manwha hinzufügen" : "Manwha bearbeiten")</h2>
+
+                <div class="form-group">
+                    <label>ID</label>
+                    @if (ManwhaEdit == false)
+                    {
+                        <input type="number" @bind="MWRNumber2" readonly />
+                    }
+                    else
+                    {
+                        <input type="number" @bind="MWRNumber" readonly />
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label>Name</label>
+                    <input type="text" @bind="ManwhaName" placeholder="Name eingeben" />
+                </div>
+
+                <div class="form-group">
+                    <label>URL</label>
+                    <input type="text" @bind="ManwhaUrl" placeholder="URL eingeben" />
+                </div>
+
+
+                <div class="popup-actions">
+                    <button class="btn cancel" @onclick="CancelEdit">
+                        <i class="fi fi-rr-cross"></i> Schließen
+                    </button>
+                    @if (ManwhaEdit == false)
+                    {
+                        <button class="btn add" @onclick="POSTManwhaRead">
+                            <i class="fi fi-rr-add"></i> Hinzufügen
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn delete" @onclick="DELETEManwhaRead">
+                            <i class="fi fi-rr-trash"></i> Löschen
+                        </button>
+                        <button class="btn save" @onclick="PUTManwhaRead">
+                            <i class="fi fi-rr-pencil"></i> Speichern
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    </section>
+    }
+</body>
+
+@code {
+
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+    private bool isExpandedOngiong = false;
+    private bool isExpandedDone = false;
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+        await TableStatusChange(newStatus);
+    }
+
+    private bool ManwhaEdit = false;
+
+    private void ManwhaEditChange(bool status)
+    {
+        ManwhaEdit = status;
+
+        if (ManwhaEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            ManwhaName = "";
+            ManwhaUrl = "";
+        }
+    }
+
+    private string searchTerm = "";
+    private List<ManwhasOptions.ManwhaRead> filteredManwharead = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredManwharead = manwharead?.ToList() ?? new();
+        }
+        else
+        {
+            filteredManwharead = manwharead?
+                .Where(m => m.manwhaName != null &&
+                            m.manwhaName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+    private string TableStatus = "ONGOING"; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(string status)
+    {
+        TableStatus = status;
+    }
+
+    // lädt von der API (wie gehabt) und filtert anschließend
+    /*private async Task ReloadAsync()
+    {
+        MangasOptions m1 = new MangasOptions();
+    mangacheck = await m1.HoleAlleMangaCheck();
+    ApplyFilter();
+    await InvokeAsync(StateHasChanged);
+    }*/
+
+    // nur lokale Liste neu aufbauen und UI refreshen – ohne API
+    public async Task ReloadLocal()
+    {
+
+    ApplyFilter();
+    //await InvokeAsync(StateHasChanged);
+
+    //TEST = "ReloadLocal: " + searchTerm + "; " + string.Join(", ", filteredManwhacheck.Select(m => m.manwhaName));
+    TEST = "ReloadLocal";
+    await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+    protected override void OnInitialized()
+    {
+    ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+    ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+    if (firstRender && !initialized)
+    {
+        initialized = true;
+        _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+    }
+    //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+    HttpClient client = new HttpClient();
+
+    while (true)
+    {
+        try
+        {
+            var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+            apiAvailable = response.IsSuccessStatusCode;
+
+            if (apiAvailable)
+            {
+                IsLoading = false;
+                await ReloadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+            else
+            {
+                TEST = "API nicht erreichbar.";
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler: {ex.Message}";
+            apiAvailable = false;
+            IsLoading = true;
+            await InvokeAsync(StateHasChanged);
+        }
+        await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+    }
+    }
+
+    public string TEST = "";
+
+    private List<string> options = new List<string> { "", "ONGOING", "FINISHED" };
+    private string selectedOption;
+    private string newOption;
+
+    private void AddOption()
+    {
+    if (!string.IsNullOrWhiteSpace(newOption) && !options.Contains(newOption))
+    {
+        options.Add(newOption);
+        selectedOption = newOption;
+        newOption = string.Empty;
+    }
+    }
+
+    public class ManwhaReadInhalt
+    {
+        public int? mWRNumber { get; set; }
+        public string? manwhaName { get; set; }
+        public string? manwhaUrl { get; set; }
+    }
+
+    private int? MWRNumber = 1;
+    private int? MWRNumber2 = 1;
+    private string? ManwhaName;
+    private string? ManwhaUrl;
+
+
+    private int? lastNumber;
+    private List<ManwhasOptions.ManwhaRead> manwharead;
+    ManwhaReadInhalt? selectedManwha;
+
+    private bool sortAscending = true;
+    private string? currentSortColumn;
+
+    private bool isEditing = false;
+
+    async Task CancelEdit()
+    {
+        selectedManwha = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        GetManwhaReadById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectManwha(ManwhaReadInhalt manwha)
+    {
+        selectedManwha = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == manwha.mWRNumber) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedManwha = new ManwhaReadInhalt
+            {
+                mWRNumber = manwha.mWRNumber,
+                manwhaName = manwha.manwhaName,
+                manwhaUrl = manwha.manwhaUrl,
+            };
+
+        selectedId = selectedManwha.mWRNumber;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " + manwha.mWRNumber + " ausgewählt! ";
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (manwharead != null)
+        {
+            manwharead = sortAscending
+                ? manwharead.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : manwharead.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+    private int? AnzahlManwhaOngoing;
+    private int? AnzahlManwhaFinished;
+
+    private async Task ReloadAsync()
+    {
+        ManwhasOptions m1 = new ManwhasOptions();
+        manwharead = await m1.HoleAlleManwhaRead();
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.ManwhaCheckURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var manwha in manwharead)
+                {
+                    lastNumber = manwha.mWRNumber;
+                    MWRNumber2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.ManwhaCheckURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+
+    private async Task<string> GetManwhaReadById(int? IDNumberEingegeben)
+    {
+        selectedId = MWRNumber; // Aktualisiert die ausgewählte ID
+
+        ManwhasOptions m2 = new ManwhasOptions();
+        var Manwha = await m2.HoleManwhaReadById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        //await JS.InvokeVoidAsync("OKMeldung");
+
+        if (Manwha == null)
+        {
+            return "Dieser Wert ist leider nicht vorhanden";
+
+        }
+        else
+        {
+            MWRNumber = Manwha.mWRNumber;
+            ManwhaName = Manwha.manwhaName;
+            ManwhaUrl = Manwha.manwhaUrl;
+
+            ManwhaEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            return $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        }
+    }
+
+
+    public async Task GETManwhaRead()
+    {
+        string GetAusgabe = await GetManwhaReadById(MWRNumber);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+
+    public async Task POSTManwhaRead()
+    {
+        ManwhasOptions manwha = new ManwhasOptions();
+
+        string PostManwha = await manwha.PostManwhaRead(MWRNumber2, ManwhaName, ManwhaUrl);
+        TEST = PostManwha;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        MWRNumber = null;
+        ManwhaName = "";
+        ManwhaUrl = "";
+    }
+
+
+    public async Task PUTManwhaRead()
+    {
+        ManwhasOptions manwha = new ManwhasOptions();
+        string PutManwha = await manwha.PutManwhaRead(MWRNumber, ManwhaName, ManwhaUrl);
+        //TEST = selectedManwha.manwhaNumber +", " + selectedManwha.manwhaName +", " +selectedManwha.manwhaStatus +", " +selectedManwha.manwhaUrl + "; " +PutManwha;
+        TEST = PutManwha;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedManwha = null;
+        selectedId = null;
+        isEditing = false;
+                isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+
+    public async Task DELETEManwhaRead()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        ManwhasOptions manwha = new ManwhasOptions();
+        string DeleteManwha = await manwha.DeleteManwhaRead(MWRNumber);
+        //TEST = selectedManwha.manwhaNumber + ", " + selectedManwha.manwhaName + ", " + selectedManwha.manwhaStatus + ", " + selectedManwha.manwhaUrl + "; " + DeleteManwha;
+        TEST = DeleteManwha;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedManwha = null;
+        selectedId = null;
+        isEditing = false;
+                isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        MWRNumber = null;
+        ManwhaName = "";
+        ManwhaUrl = "";
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

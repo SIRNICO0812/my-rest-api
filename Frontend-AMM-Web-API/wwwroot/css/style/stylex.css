@@ -1,0 +1,250 @@
+﻿/* ====== Reset ====== */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+/* ====== Body ====== */
+body {
+    background-color: #000000;
+    font-family: "Segoe UI", sans-serif;
+    color: #ffffff;
+    width: 100%;
+    height: 100vh;
+    overflow-x: hidden;
+    font-size: 3.5vh;
+    letter-spacing: 0.5px;
+}
+
+/* ====== Header ====== */
+header {
+    height: 8%;
+    width: 100%;
+    background: linear-gradient(90deg, #000000, #1a0000 80%);
+    color: #b71717;
+    border-bottom: 0.5vh solid #ff4b4b;
+    text-align: center;
+    font-size: 5vh;
+    font-weight: 700;
+    text-shadow: 0 0 8px rgba(183, 23, 23, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* ====== Sections & Articles ====== */
+section {
+    height: 92%;
+    width: 100%;
+    padding: 1%;
+}
+
+article {
+    width: 100%;
+    float: left;
+}
+
+/* ====== Tables ====== */
+table {
+    width: 100%;
+    margin: 1.5% 0;
+    border-collapse: collapse;
+}
+
+tr {
+    height: 10%;
+    transition: background 0.2s;
+}
+
+    tr:hover {
+        background: rgba(183, 23, 23, 0.1);
+    }
+
+th {
+    border-bottom: 0.3vh solid #ffffff;
+    padding: 1%;
+    text-align: center;
+    background-color: #111;
+    color: #ff4b4b;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+td {
+    padding: 0.5% 1%;
+    text-align: left;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+/* ====== Search Box ====== */
+.SearchBox {
+    height: 10%;
+    width: 100%;
+    border-bottom: 0.4vh solid #b71717;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.SearchBoxInput input {
+    width: 50%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.05);
+    color: #fff;
+    outline: none;
+    transition: border 0.2s, box-shadow 0.2s;
+}
+
+    .SearchBoxInput input:focus {
+        border: 1px solid #ff4b4b;
+        box-shadow: 0 0 10px rgba(255,75,75,0.6);
+    }
+
+/* ====== Data Display ====== */
+.AnzeigeDaten {
+    width: 100%;
+    height: 80%;
+    font-size: 1em;
+    padding: 0% 1%;
+    overflow: auto;
+}
+
+/* ====== Scrollbar ====== */
+::-webkit-scrollbar {
+    width: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: #111;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #b71717;
+    border-radius: 5px;
+}
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: #ff4b4b;
+    }
+
+/* ====== Buttons ====== */
+button, .MangaDatenBearbeitungSuchenButton, .MangaDatenBearbeitungButtons {
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 0.2vh solid #b71717;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    color: #fff;
+    background: rgba(20,20,20,0.8);
+    transition: all 0.2s ease;
+    text-transform: uppercase;
+}
+
+    button:hover, .MangaDatenBearbeitungSuchenButton:hover, .MangaDatenBearbeitungButtons:hover {
+        background: #b71717;
+        color: #000;
+        transform: translateY(-2px);
+        box-shadow: 0 0 12px rgba(183,23,23,0.7);
+    }
+
+/* ====== Status Indicators ====== */
+.status-online {
+    background-color: #00ff66;
+    animation: pulse 2s infinite;
+}
+
+.status-offline {
+    background-color: #b71717;
+    animation: blink 1s step-start infinite;
+}
+
+.status-checking {
+    background-color: orange;
+    animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        transform: scale(0.9);
+        opacity: 0.7;
+    }
+
+    50% {
+        transform: scale(1);
+        opacity: 1;
+    }
+
+    100% {
+        transform: scale(0.9);
+        opacity: 0.7;
+    }
+}
+
+@keyframes blink {
+    50% {
+        opacity: 0;
+    }
+}
+
+/* ====== Popup ====== */
+.popup-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(10, 10, 10, 0.7);
+    backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 3000;
+}
+
+.popup-card {
+    background: rgba(20, 20, 20, 0.9);
+    border-radius: 18px;
+    border: 1px solid rgba(183, 23, 23, 0.6);
+    padding: 30px 35px;
+    width: 45%;
+    max-width: 600px;
+    box-shadow: 0 0 25px rgba(183, 23, 23, 0.6), 0 0 50px rgba(183, 23, 23, 0.3) inset;
+    animation: popIn 0.4s cubic-bezier(0.25, 1.2, 0.5, 1);
+    color: #fff;
+}
+
+    .popup-card h2 {
+        margin: 0 0 20px 0;
+        font-size: 1.6rem;
+        font-weight: 700;
+        color: #ff4b4b;
+        text-align: center;
+        text-shadow: 0 0 15px rgba(255,75,75,0.7);
+        letter-spacing: 1px;
+    }
+
+@keyframes popIn {
+    0% {
+        opacity: 0;
+        transform: scale(0.9) translateY(-20px);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+/* ====== Error Text ====== */
+.ErrorText {
+    font-size: 1vh;
+    max-height: 50px !important;
+    overflow: auto !important;
+    color: #ff4b4b;
+    text-shadow: 0 0 5px rgba(255,75,75,0.6);
+}

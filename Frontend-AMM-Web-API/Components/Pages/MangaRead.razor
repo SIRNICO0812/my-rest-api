@@ -1,0 +1,640 @@
+﻿@page "/MangaRead"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<body> 
+<!--<h3>Status: @ApiStatusService.Status</h3>-->
+
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+    <header>
+        MANGA READ
+    </header>
+    <section>
+        <div id="messageBox" class="message">@TEST</div>
+
+        <!-- Suchfeld -->
+        <div class="SearchBox">
+            <input type="text" placeholder="Suche nach Name..." 
+                    @bind="searchTerm" 
+                    @bind:event="oninput"
+                    class="SearchBoxInput"/>
+
+            <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button> 
+
+            <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+            <!--<button @onclick='() => MangaEditChange(false)' class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-add"></i></button>-->
+
+        </div>
+
+        <article class="AnzeigeDaten">
+            <table class="TableInhalt">
+                <thead>
+                    <tr>
+                        <th @onclick="() => SortTable(nameof(MangaReadInhalt.mRNumber))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                        <th @onclick="() => SortTable(nameof(MangaReadInhalt.mangaName))" class="TableWidth65 MobileInfo Left">Name</th>
+                        <!--<th @onclick="() => SortTable(nameof(MangaReadInhalt.mangaUrl))" class="TableWidth30 Left">URL</th>-->
+                        <th @onclick="() => SortTable(nameof(MangaReadInhalt.mangaChapterNumber))" class="TableWidth25 MobileNonInfo Right">Chapter</th>
+                        <!--<th class="TableWidth10 Center">Edit</th>-->
+                    </tr>
+                </thead>
+                <tbody id="TableBody">
+                    <!--<tr>
+                        <td class="TableWidth7_5 Center">
+                            <input type="number" @bind="MRNumber2" readonly />
+                        </td>
+                        <td class="TableWidth57_5 Left">
+                            <input type="text" @bind="MangaName" class="Input50" placeholder="Name"/><input type="text" @bind="MangaUrl" class="Input50" placeholder="ganze URL"/>
+                        </td>-->
+                        <!--<td class="TableWidth30 Left">
+                            <input type="text" @bind="MangaUrl" />
+                        </td>-->
+                        <!--<td class="TableWidth25 Right">
+                            <input type="text" class="Input50" value="Chapter" readonly /> <input type="number" @bind="MangaChapterNumber" class="Input30" placeholder="1" />.<input type="number" @bind="MangaChapterUnderNumber" class="Input20" placeholder="0" />
+                        </td>
+                        <td class="TableWidth10 Center">
+                            <button class="MangaDatenBearbeitungButtons" @onclick="POSTMangaRead"><i class="fi fi-rr-add"></i></button>
+                        </td>
+                    </tr>-->
+                    @if (mangaread == null)
+                    {
+                        <tr>
+                            <td colspan="4">Es wird nach den Datensätzen gesucht.</td>
+                        </tr>
+                    }
+                    else if (mangaread.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4">Es wurden keine Datensätze gefunden.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var manga in filteredMangaread)
+                        {
+                        <tr @onclick="() => SelectRow(manga.mRNumber)" style="cursor: pointer;" class="@GetRowClass(manga.mRNumber)">
+                            <td class="TableWidth10 MobileNonInfo Center">@manga.mRNumber</td>
+                            <td class="TableWidth65 MobileInfo Left">@manga.mangaName</td>
+                            <!--<td class="TableWidth30 Left">@manga.mangaUrl</td>-->
+                            <td class="TableWidth25 MobileNonInfo Right">Chapter @manga.mangaChapterNumber.@manga.mangaChapterUnderNumber</td>
+                         </tr>
+
+                            bool isEditing = selectedManga?.mRNumber == manga.mRNumber;
+
+                            <!--<tr @onclick="() => SelectManga(new MangaReadInhalt {
+                                mRNumber = manga.mRNumber,
+                                mangaName = manga.mangaName,
+                                mangaUrl = manga.mangaUrl,
+                                mangaChapterNumber = manga.mangaChapterNumber,
+                                mangaChapterUnderNumber = manga.mangaChapterUnderNumber,
+                            })" class="@GetRowClass(manga.mRNumber)" style="cursor: pointer;">
+
+                                <td class="TableWidth7_5 Center">
+                                    @if (isEditing)
+                                    {
+                                        <input type="number" @bind="selectedManga.mRNumber" readonly />
+                                    }
+                                    else
+                                    {
+                                        @manga.mRNumber
+                                    }
+                                </td>
+
+                                <td class="TableWidth57_5 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="text" @bind="selectedManga.mangaName" class="Input50" /><input type="text" @bind="selectedManga.mangaUrl" class="Input50" />
+                                    }
+                                    else
+                                    {
+                                        @manga.mangaName
+                                    }
+                                </td>
+
+
+                                <!-<td class="TableWidth30 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="text" @bind="selectedManga.mangaUrl" />
+                                    }
+                                    else
+                                    {
+                                        @manga.mangaUrl
+                                    }
+                                </td>->
+
+                                <td class="TableWidth25 Right">
+                                    @if (isEditing)
+                                    {
+                                        <span>
+                                            <input type="text" class="Input50" value="Chapter" readonly /> <input type="number" @bind="selectedManga.mangaChapterNumber" class="Input30" />.<input type="number" @bind="selectedManga.mangaChapterUnderNumber" class="Input20" />
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span>Chapter @manga.mangaChapterNumber.@manga.mangaChapterUnderNumber</span>
+                                    }
+                                </td>-->
+
+
+                                <!--<td class="TableWidth10 Center">-->
+                                    @if (isEditing)
+                                    {
+                                        <!--<button @onclick:stopPropagation="true" @onclick="DELETEMangaRead"><i class="fi fi-rr-trash"></i></button>
+                                        <button @onclick:stopPropagation="true" class="MangaDatenBearbeitungButtons" @onclick="PUTMangaRead"><i class="fi fi-rr-pencil"></i></button>->
+                                        <button @onclick:stopPropagation="true" @onclick="CancelEdit"><i class="fi fi-rr-cross"></i></button>-->
+                                    }
+                            <!--</td>->
+                            </tr>-->
+                        }
+                    }
+                </tbody>
+            </table>
+        </article>
+
+        @if (isExpandedEdit || isExpandedAdd)
+    {
+        <div class="popup-overlay" @onclick="CancelEdit">
+            <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+            <div class="popup-card" @onclick:stopPropagation="true">
+                <h2>@(MangaEdit == false ? "Manga hinzufügen" : "Manga bearbeiten")</h2>
+
+                <div class="form-group">
+                    <label>ID</label>
+                    @if (MangaEdit == false)
+                    {
+                        <input type="number" @bind="MRNumber2" readonly />
+                    }
+                    else
+                    {
+                        <input type="number" @bind="MRNumber" readonly />
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label>Name</label>
+                    <input type="text" @bind="MangaName" placeholder="Name eingeben" />
+                </div>
+
+                <div class="form-group">
+                    <label>URL</label>
+                    <input type="text" @bind="MangaUrl" placeholder="letzten Teil der URL" />
+                </div>
+
+                <div class="form-group">
+                    <label>Chapter</label>
+                    <div class="chapter-inputs">
+                        <span>Chapter</span>
+                        <input type="number" @bind="MangaChapterNumber" placeholder="1" />
+                        <span>.</span>
+                        <input type="number" @bind="MangaChapterUnderNumber" placeholder="0" />
+                    </div>
+                </div>
+
+
+                <div class="popup-actions">
+                    <button class="btn cancel" @onclick="CancelEdit">
+                        <i class="fi fi-rr-cross"></i> Schließen
+                    </button>
+                    @if (MangaEdit == false)
+                    {
+                        <button class="btn add" @onclick="POSTMangaRead">
+                            <i class="fi fi-rr-add"></i> Hinzufügen
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn delete" @onclick="DELETEMangaRead">
+                            <i class="fi fi-rr-trash"></i> Löschen
+                        </button>
+                        <!--<button class="btn save" @onclick="PUTMangaRead">
+                            <i class="fi fi-rr-pencil"></i> Speichern
+                        </button>-->
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    </section>
+    }
+</body>
+
+@code {
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+    private bool isExpandedOngiong = false;
+    private bool isExpandedDone = false;
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+    }
+
+    private bool MangaEdit = false;
+
+    private void MangaEditChange(bool status)
+    {
+        MangaEdit = status;
+
+        if (MangaEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            MangaName = "";
+            MangaUrl = "";
+            MangaChapterNumber = null;
+            MangaChapterUnderNumber = null;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+    
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !initialized)
+        {
+            initialized = true;
+            _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+        }
+        //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+        HttpClient client = new HttpClient();
+
+        while (true)
+        {
+            try
+            {
+                var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+                apiAvailable = response.IsSuccessStatusCode;
+
+                if (apiAvailable)
+                {
+                    IsLoading = false;
+                    await ReloadAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    TEST = "API nicht erreichbar.";
+                    IsLoading = true;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception ex)
+            {
+                TEST = $"Fehler: {ex.Message}";
+                apiAvailable = false;
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+            await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+        }
+    }
+
+    public string TEST = "";
+
+
+    public class MangaReadInhalt
+    {
+        public int? mRNumber { get; set; }
+        public string? mangaUrl { get; set; }
+        public int? mangaChapterNumber { get; set; }
+        public int? mangaChapterUnderNumber { get; set; }
+        public string? mangaName { get; set; }
+    }
+
+    private int? MRNumber = 1;
+    private int? MRNumber2 = 1;
+    private string? MangaUrl;
+    private int? MangaChapterNumber;
+    private int? MangaChapterUnderNumber;
+    private string? MangaName;
+
+    private int? lastNumber;
+    private List<MangasOptions.MangaRead> mangaread;
+    MangaReadInhalt? selectedManga;
+
+    private bool sortAscending = true;
+    private string? currentSortColumn;
+
+    private bool isEditing = false;
+
+    async Task CancelEdit()
+    {
+        selectedManga = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        GetMangaReadById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectManga(MangaReadInhalt manga)
+    {
+        selectedManga = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == manga.mRNumber) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedManga = new MangaReadInhalt
+            {
+                mRNumber = manga.mRNumber,
+                mangaName = manga.mangaName,
+                mangaUrl = manga.mangaUrl,
+                mangaChapterNumber = manga.mangaChapterNumber,
+                mangaChapterUnderNumber = manga.mangaChapterUnderNumber,
+            };
+
+        selectedId = selectedManga.mRNumber;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " + manga.mRNumber + " ausgewählt! ";
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (mangaread != null)
+        {
+            mangaread = sortAscending
+                ? mangaread.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : mangaread.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+    private string searchTerm = "";
+    private List<MangasOptions.MangaRead> filteredMangaread = new();
+
+        // Immer wenn searchTerm geändert wird -> neu filtern
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+    searchTerm = value ?? string.Empty;
+    // sofort lokal anwenden (async, damit UI sicher neu rendert)
+    _ = ReloadLocal();
+        }
+    }
+
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+    filteredMangaread = mangaread?.ToList() ?? new();
+        }
+        else
+        {
+    filteredMangaread = mangaread?
+        .Where(m => m.mangaName != null &&
+                    m.mangaName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+        .ToList() ?? new();
+        }
+    }
+
+    // nur lokale Liste neu aufbauen und UI refreshen – ohne API
+    public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+    }
+
+    private async Task ReloadAsync()
+    {
+        MangasOptions m1 = new MangasOptions();
+        mangaread = await m1.HoleAlleMangaRead();
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.MangaReadSortedURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var manga in mangaread)
+                {
+                    lastNumber = manga.mRNumber;
+                    MRNumber2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.MangaReadSortedURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+                }
+                catch (Exception ex)
+                {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+
+
+
+
+    private async Task<string> GetMangaReadById(int? IDNumberEingegeben)
+    {
+        selectedId = MRNumber; // Aktualisiert die ausgewählte ID
+
+        MangasOptions m2 = new MangasOptions();
+        var Manga = await m2.HoleMangaReadById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        //await JS.InvokeVoidAsync("OKMeldung");
+
+        if (Manga == null)
+        {
+            return "Dieser Wert ist leider nicht vorhanden";
+        }
+        else
+        {
+            MRNumber = Manga.mRNumber;
+            MangaUrl = Manga.mangaUrl;
+            MangaChapterNumber = Manga.mangaChapterNumber;
+            MangaChapterUnderNumber = Manga.mangaChapterUnderNumber;
+            MangaName = Manga.mangaName;
+
+            MangaEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            return $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        }
+    }
+
+
+
+    public async Task GETMangaRead()
+    {
+        string GetAusgabe = await GetMangaReadById(MRNumber);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+
+    public async Task POSTMangaRead()
+    {
+        MangasOptions manga = new MangasOptions();
+        string PostManga = await manga.PostMangaRead(MRNumber2, MangaUrl, MangaChapterNumber, MangaChapterUnderNumber, MangaName);
+        TEST = PostManga;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+       	await ReloadAsync();
+        MRNumber = null;
+        MangaName = "";
+        MangaUrl = "";
+        MangaChapterNumber = null;
+        MangaChapterUnderNumber = null;
+    }
+
+
+    public async Task PUTMangaRead()
+    {
+        MangasOptions manga = new MangasOptions();
+        string PutManga = await manga.PutMangaRead(selectedManga.mRNumber, selectedManga.mangaUrl, selectedManga.mangaChapterNumber, selectedManga.mangaChapterUnderNumber, selectedManga.mangaName);
+        TEST = PutManga;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedManga = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+
+    public async Task DELETEMangaRead()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        MangasOptions manga = new MangasOptions();
+            string DeleteManga = await manga.DeleteMangaRead(selectedManga.mRNumber);
+        TEST = DeleteManga;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedManga = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        MRNumber = null;
+        MangaName = "";
+        MangaUrl = "";
+        MangaChapterNumber = null;
+        MangaChapterUnderNumber = null;
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

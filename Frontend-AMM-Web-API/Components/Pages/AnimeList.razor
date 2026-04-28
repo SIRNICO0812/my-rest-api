@@ -1,0 +1,823 @@
+﻿@page "/AnimeList"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<body>
+<!--<h3>Status: @ApiStatusService.Status</h3>-->
+
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+    <header>ANIME LIST</header>
+
+    <section>
+        <div id="messageBox" class="message">@TEST</div>
+
+            <!-- Suchfeld -->
+            <div class="SearchBox">
+                <input type="text" placeholder="Suche nach Name..."
+                       @bind="searchTerm"
+                       @bind:event="oninput"
+                       class="SearchBoxInput" />
+
+                <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button>
+
+                <select class="MangaDatenBearbeitungButtons Center" @onchange="OnStatusChanged">
+                    <option value="Episode" disabled="@(TableStatus == "EPISODE")" selected>EPISODE [@AnzahlAnimeListEpisode]</option>
+                    <option value="Film" disabled="@(TableStatus == "FILM")">FILM [@AnzahlAnimeListFilm]</option>
+                    <option value="Miracul" disabled="@(TableStatus == "Miracul")">MIRACULOUS [@AnzahlAnimeListMiracul]</option>
+
+                </select>
+
+                <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+                <button @onclick='() => AnimeEditChange(false)' class="MangaDatenAddButton Center"><i class="fi fi-rr-add"></i></button>
+
+            </div>
+
+        <!--<article class="AnzeigeDaten" style="height: @TableHeight;">-->
+        <article class="AnzeigeDaten">
+            <table class="TableInhalt">
+                <thead>
+                    <tr>
+                            <th @onclick="() => SortTable(nameof(AnimeCheckInhalt.aCNumber))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                            <th @onclick="() => SortTable(nameof(AnimeCheckInhalt.animeName))" class="TableWidth50 MobileInfo Center">Name</th>
+                            <th @onclick="() => SortTable(nameof(AnimeCheckInhalt.animeArt))" class="TableWidth40 MobileNonInfo Center">Art</th>
+                        <!--<th @onclick="() => SortTable(nameof(AnimeCheckInhalt.animeStaffel))" class="TableWidth40 Center">Staffel</th>
+                        <th @onclick="() => SortTable(nameof(AnimeCheckInhalt.animeFolge))" class="TableWidth10 Center">Folge</th>
+                        <th @onclick="() => SortTable(nameof(AnimeCheckInhalt.deutsch))" class="TableWidth10 Center">Deutsch</th>
+                        <th class="TableWidth10 Center">Edit</th>-->
+                    </tr>
+                </thead>
+                <tbody>
+                    <!--<tr>
+                        <td class="TableWidth7_5 Center">
+                            <input type="number" @bind="ACNumber2" readonly />
+                        </td>
+                        <td class="TableWidth40 Left">
+                            <input type="text" @bind="AnimeName" />
+                        </td>
+                        <td class="TableWidth12_5 Left">
+                            <select @bind="AnimeArt">
+                                @foreach (var option in options)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                            <!-<input @bind="newOption" placeholder="Neuen Eintrag hinzufügen" />
+                            <button @onclick="AddOption">Hinzufügen</button>
+                            <p>Ausgewählt: @selectedOption</p>->
+                        </td>
+                        <td class="TableWidth10 Right">
+                            <input type="number" @bind="AnimeStaffel" />
+                        </td>
+                        <td class="TableWidth10 Right">
+                            <input type="number" @bind="AnimeFolge" />
+                        </td>
+                        <td class="TableWidth10 Center">
+                            <i class="fi fi-rr-cross"></i>
+                        </td>
+                        <td class="TableWidth10 Center">
+                            <button @onclick="POSTAnimeCheck"><i class="fi fi-rr-add"></i></button>
+                        </td>
+                    </tr>-->
+                    @if (animecheck == null)
+                    {
+                        <tr><td colspan="7">Lade Daten...</td></tr>
+                    }
+                    else
+                    {
+                            //@foreach (var anime in filteredAnimecheck.Where(a => a.animeArt == TableStatus))
+                            @foreach (var anime in filteredAnimecheck.Where(a => a.animeArt == TableStatus))
+                            {
+                            <tr @onclick="() => SelectRow(anime.aCNumber)" style="cursor: pointer;" class="@GetRowClass(anime.aCNumber)">
+                                <td class="TableWidth10 MobileNonInfo Right">@anime.aCNumber</td>
+                                @if (anime.animeArt == "Miracul")
+                                {
+                                        <td class="TableWidth50 MobileInfo Left">@anime.animeName (Miraculous)</td>
+                                }
+                                else
+                                {
+                                    <td class="TableWidth50 MobileInfo Left">@anime.animeName</td>
+                                }
+                                @if (anime.animeArt == "Episode")
+                                {
+                                    <td class="TableWidth40 MobileNonInfo Right">Staffel @anime.animeStaffel @anime.animeArt @anime.animeFolge</td>
+                                }
+                                else if (anime.animeArt == "Film")
+                                {
+                                    <td class="TableWidth40 MobileNonInfo Right">@anime.animeArt @anime.animeFolge</td>
+                                } else if (anime.animeArt == "Miracul")
+                                {
+                                    <td class="TableWidth40 MobileNonInfo Right">Staffel @anime.animeStaffel Folge @anime.animeFolge</td>
+                                }
+                            </tr>
+
+                            bool isEditing = selectedAnime?.aCNumber == anime.aCNumber;
+
+                            <!--<tr @onclick="() => SelectAnime(new AnimeCheckInhalt {
+                                aCNumber = anime.aCNumber,
+                                animeName = anime.animeName,
+                                animeArt = anime.animeArt,
+                                animeStaffel = anime.animeStaffel,
+                                animeFolge = anime.animeFolge,
+                                deutsch = anime.deutsch
+                            })" class="@GetRowClass(anime.aCNumber)" style="cursor: pointer;">
+
+                                <td class="TableWidth7_5 Center">
+                                    @if (isEditing)
+                                    {
+                                        <input type="number" @bind="selectedAnime.aCNumber" readonly />
+                                    }
+                                    else
+                                    {
+                                        @anime.aCNumber
+                                    }
+                                </td>
+
+                                <td class="TableWidth40 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="text" @bind="selectedAnime.animeName" />
+                                    }
+                                    else
+                                    {
+                                        @anime.animeName
+                                    }
+                                </td>
+
+                                <td class="TableWidth12_5 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="text" @bind="selectedAnime.animeArt" />
+                                    }
+                                    else
+                                    {
+                                        @anime.animeArt
+                                    }
+                                </td>
+
+                                <td class="TableWidth10 Right">
+                                    @if (isEditing)
+                                    {
+                                        <input type="number" @bind="selectedAnime.animeStaffel" />
+                                    }
+                                    else
+                                    {
+                                        @anime.animeStaffel
+                                    }
+                                </td>
+
+                                <td class="TableWidth10 Right">
+                                    @if (isEditing)
+                                    {
+                                        <input type="number" @bind="selectedAnime.animeFolge" />
+                                    }
+                                    else
+                                    {
+                                        @anime.animeFolge
+                                    }
+                                </td>
+
+                                <td class="TableWidth10 Center">
+                                    @if (isEditing)
+                                    {
+                                        <input type="checkbox" @bind="selectedAnime.deutsch" />
+                                    }
+                                    else
+                                    {
+                                        if (anime.deutsch == true)
+                                        {
+                                            <i class="fi fi-rr-check"></i>
+                                        }
+                                        else
+                                        {
+                                            <i class="fi fi-rr-cross"></i>
+                                        }
+                                    }
+                                </td>
+                                <td class="TableWidth10 Center">
+                                    @if (isEditing)
+                                    {
+                                        <button @onclick:stopPropagation="true" @onclick="PUTAnimeCheck"><i class="fi fi-rr-pencil"></i></button>
+                                        <button @onclick:stopPropagation="true" @onclick="DELETEAnimeCheck"><i class="fi fi-rr-trash"></i></button>
+                                        <button @onclick:stopPropagation="true" @onclick="CancelEdit"><i class="fi fi-rr-cross"></i></button>
+                                    }
+                                </td>
+                            </tr>-->
+                        }
+                    }
+                </tbody>
+            </table>
+        </article>
+
+        @if (isExpandedEdit || isExpandedAdd)
+        {
+            <div class="popup-overlay" @onclick="CancelEdit">
+                <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+                <div class="popup-card" @onclick:stopPropagation="true">
+                    <h2>@(AnimeEdit == false ? "Anime hinzufügen" : "Anime bearbeiten")</h2>
+
+                    <div class="form-group">
+                        <label>ID</label>
+                        @if (AnimeEdit == false)
+                        {
+                            <input type="number" @bind="ACNumber2" readonly />
+                        }
+                        else
+                        {
+                            <input type="number" @bind="ACNumber" readonly />
+                        }
+                    </div>
+
+                    <div class="form-group">
+                        <label>Name</label>
+                        <input type="text" @bind="AnimeName" placeholder="Name eingeben" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Art</label>
+                            <select class="MangaDatenBearbeitungButtons" @bind="AnimeArt">
+                                <option value="Episode" selected>Staffel</option>
+                                <option value="Film">Film</option>
+                                <option value="Miracul">MIRACULOUS</option>
+                            </select>
+                            @if (AnimeArt == "Episode" || AnimeArt == "Miracul")
+                            {
+                                <div class="chapter-inputs">
+                                    <span> Staffel </span>
+                                    <input type="number" @bind="AnimeStaffel" placeholder="1" />
+                                    <span>Episode </span>
+                                    <input type="number" @bind="AnimeFolge" placeholder="1" />
+                                </div>
+                            }
+                            else if (AnimeArt == "Film")
+                            {
+                                <div class="chapter-inputs">
+                                    <span>Film </span>
+                                    <input type="number" @bind="AnimeFolge" placeholder="1" />
+                                </div>
+                            }
+                    </div>
+
+                    <div class="form-group">
+                        <label>Deutsch</label>
+                        <input type="checkbox" @bind="Deutsch" />
+                    </div>
+
+                    <div class="popup-actions">
+                        <button class="btn cancel" @onclick="CancelEdit">
+                            <i class="fi fi-rr-cross"></i> Schließen
+                        </button>
+                        @if (AnimeEdit == false)
+                        {
+                            <button class="btn add" @onclick="POSTAnimeCheck">
+                                <i class="fi fi-rr-add"></i> Hinzufügen
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn delete" @onclick="DELETEAnimeCheck">
+                                <i class="fi fi-rr-trash"></i> Löschen
+                            </button>
+                            <button class="btn save" @onclick="PUTAnimeCheck">
+                                <i class="fi fi-rr-pencil"></i> Speichern
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    
+    </section>
+    }
+</body>
+
+@code {
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+    private bool isExpandedOngiong = false;
+    private bool isExpandedDone = false;
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+        await TableStatusChange(newStatus);
+    }
+
+    private bool AnimeEdit = false;
+
+    private void AnimeEditChange(bool status)
+    {
+        AnimeEdit = status;
+
+        if (AnimeEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            AnimeName = "";
+            AnimeArt = "";
+            AnimeStaffel = null;
+            AnimeFolge = null;
+            Deutsch = false;
+        }
+    }
+
+    private string searchTerm = "";
+    private List<AnimesOptions.AnimeCheck> filteredAnimecheck = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredAnimecheck = animecheck?.ToList() ?? new();
+        }
+        else
+        {
+            filteredAnimecheck = animecheck?
+                .Where(a => a.animeName != null &&
+                            a.animeName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+    private string TableStatus = "Episode"; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(string status)
+    {
+        TableStatus = status;
+    }
+
+    public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+    }
+
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+    
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private int StartTimersTime = 5000;
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+
+        if (firstRender && !initialized)
+        {
+            initialized = true;
+            _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+        }
+        //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+        HttpClient client = new HttpClient();
+
+        while (true)
+        {
+            try
+            {
+                var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+                apiAvailable = response.IsSuccessStatusCode;
+
+                if (apiAvailable)
+                {
+                    IsLoading = false;
+                    await ReloadAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    TEST = "API nicht erreichbar.";
+                    IsLoading = true;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception ex)
+            {
+                TEST = $"Fehler: {ex.Message}";
+                apiAvailable = false;
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+            await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+        }
+    }
+
+    public string TEST = "";
+
+    private List<string> options = new List<string> { "", "Episode", "Film" };
+    private string selectedOption;
+    private string newOption;
+
+    private void AddOption()
+    {
+        if (!string.IsNullOrWhiteSpace(newOption) && !options.Contains(newOption))
+        {
+            options.Add(newOption);
+            selectedOption = newOption;
+            newOption = string.Empty;
+        }
+    }
+
+    public class AnimeCheckInhalt
+    {
+        public int? aCNumber { get; set; }
+        public string? animeName { get; set; }
+        public string? animeArt { get; set; }
+        public int? animeStaffel { get; set; }
+        public int? animeFolge { get; set; }
+        public bool? deutsch { get; set; }
+    }
+
+    private int? ACNumber = 1;
+    private int? ACNumber2 = 1;
+    private string? AnimeName;
+    private string? AnimeArt;
+    private int? AnimeStaffel;
+    private int? AnimeFolge;
+    private bool? Deutsch;
+
+    private int? lastNumber;
+    private List<AnimesOptions.AnimeCheck> animecheck;
+    AnimeCheckInhalt? selectedAnime;
+
+    private string currentSortColumn;
+    private bool sortAscending = true;
+
+    private bool isEditing = false;
+
+    async Task CancelEdit()
+    {
+        selectedAnime = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        GetAnimeCheckById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectAnime(AnimeCheckInhalt anime)
+    {
+        selectedAnime = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == anime.aCNumber) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedAnime = new AnimeCheckInhalt
+            {
+                aCNumber = anime.aCNumber,
+                animeName = anime.animeName,
+                animeArt = anime.animeArt,
+                animeStaffel = anime.animeStaffel,
+                animeFolge = anime.animeFolge,
+                deutsch = anime.deutsch
+            };
+
+        selectedId = selectedAnime.aCNumber;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " +anime.aCNumber +" ausgewählt! "; 
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (animecheck != null)
+        {
+            animecheck = sortAscending
+                ? animecheck.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : animecheck.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+    /*private string searchTerm = "";
+    private List<AnimesOptions.AnimeCheck> filteredAnimecheck = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredAnimecheck = animecheck?.ToList() ?? new();
+        }
+        else
+        {
+            filteredAnimecheck = animecheck?
+                .Where(m => m.animeName != null &&
+                            m.animeName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+    // lädt von der API (wie gehabt) und filtert anschließend
+    /*private async Task ReloadAsync()
+    {
+        MangasOptions m1 = new MangasOptions();
+        mangacheck = await m1.HoleAlleMangaCheck();
+        ApplyFilter();
+        await InvokeAsync(StateHasChanged);
+    }*/
+
+    // nur lokale Liste neu aufbauen und UI refreshen – ohne API
+    /*public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+        await JS.InvokeVoidAsync("OKMeldung");
+
+    }*/
+
+    private int? AnzahlAnimeListEpisode;
+    private int? AnzahlAnimeListFilm;
+    private int? AnzahlAnimeListMiracul;
+
+    private async Task ReloadAsync()
+    {
+        AnimesOptions a1 = new AnimesOptions();
+        animecheck = await a1.HoleAlleAnimeCheck();
+        AnzahlAnimeListEpisode = animecheck.Count(a => a.animeArt == "Episode");
+        AnzahlAnimeListFilm = animecheck.Count(a => a.animeArt == "Film");
+        AnzahlAnimeListMiracul = animecheck.Count(a => a.animeArt == "Miracul");
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.AnimeCheckURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var anime in animecheck)
+                {
+                    lastNumber = anime.aCNumber;
+                    ACNumber2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.AnimeCheckURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+    /*private async Task ReloadAsync()
+    {
+        AnimesOptions a1 = new AnimesOptions();
+        animecheck = await a1.HoleAlleAnimeCheck();
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.AnimeCheckURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                }
+
+                foreach (var anime in animecheck)
+                {
+                    lastNumber = anime.aCNumber;
+                    ACNumber2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.AnimeCheckURL + "; " + GetResponse.StatusCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+        }
+    }*/
+
+    private async Task<string> GetAnimeCheckById(int? IDNumberEingegeben)
+    {
+        selectedId = ACNumber;
+
+        AnimesOptions a2 = new AnimesOptions();
+        var Anime = await a2.HoleAnimeCheckById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+
+        if (Anime == null)
+        {
+            return "Dieser Wert ist leider nicht vorhanden";
+        }
+        else
+        {
+            ACNumber = Anime.aCNumber;
+            AnimeName = Anime.animeName;
+            AnimeArt = Anime.animeArt;
+            AnimeStaffel = Anime.animeStaffel;
+            AnimeFolge = Anime.animeFolge;
+            Deutsch = Anime.deutsch;
+
+            AnimeEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            return $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        }
+    }
+
+    public async Task GETAnimeCheck()
+    {
+        string GetAusgabe = await GetAnimeCheckById(ACNumber);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+    public async Task POSTAnimeCheck()
+    {
+        AnimesOptions anime = new AnimesOptions();
+        string PostAnimeCheck = await anime.PostAnimeCheck(ACNumber2, AnimeName, AnimeArt, AnimeStaffel, AnimeFolge, false);
+        //TEST = ACNumber2 + ", " + AnimeName +", " + AnimeArt +", " + AnimeStaffel + ", " + AnimeFolge + ", " + false + "; " +PostAnimeCheck;
+        TEST = PostAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        ACNumber = null;
+        AnimeName = "";
+        AnimeArt = "";
+        AnimeStaffel = null;
+        AnimeFolge = null;
+        Deutsch = false;
+    }
+
+    public async Task PUTAnimeCheck()
+    {
+        AnimesOptions anime = new AnimesOptions();
+        string PutAnimeCheck = await anime.PutAnimeCheck(ACNumber, AnimeName, AnimeArt, AnimeStaffel, AnimeFolge, Deutsch);
+        //TEST = selectedAnime.aCNumber + ", " + selectedAnime.animeName + ", " + selectedAnime.animeArt + ", " + selectedAnime.animeStaffel + ", " + selectedAnime.animeFolge + ", " + selectedAnime.deutsch + "; " + PutAnimeCheck;
+        TEST = PutAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedAnime = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+    public async Task DELETEAnimeCheck()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        AnimesOptions anime = new AnimesOptions();
+        string DeleteAnimeCheck = await anime.DeleteAnimeCheck(ACNumber);
+        //TEST = selectedAnime.aCNumber + ", " + selectedAnime.animeName + ", " + selectedAnime.animeArt + ", " + selectedAnime.animeStaffel + ", " + selectedAnime.animeFolge + ", " + selectedAnime.deutsch + "; " + DeleteAnimeCheck;
+        TEST = DeleteAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedAnime = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        ACNumber = null;
+        AnimeName = "";
+        AnimeArt = "";
+        AnimeStaffel = null;
+        AnimeFolge = null;
+        Deutsch = false;
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

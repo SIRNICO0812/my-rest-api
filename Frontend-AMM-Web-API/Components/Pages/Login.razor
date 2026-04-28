@@ -1,0 +1,579 @@
+﻿@page "/Login"
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+@inject HttpClient Http
+@inject APIStatusService ApiStatusService
+@inject NavigationManager Navigation
+@using System.Diagnostics
+@inject APIStatusService StatusLogService
+@inject IJSRuntime JSRuntime
+
+@using YourApp.Services
+@inject ProcessManager ProcMgr
+@using System.Timers
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/controlcenter.css" />
+<script src="js/chartFunctions.js"></script>
+
+
+<div id="messageBox" class="message">@OutputButtonAnAus</div>
+<div id="errorBox" class="ErrorText">@ErrorText</div>
+
+<section class="control-center">
+    <header class="cc-header">
+        <h1>🧠 Control Center</h1>
+        <p class="subtitle">Systemüberwachung & API-Steuerung</p>
+    </header>
+
+    <!-- Buttons kompakt -->
+    <div class="cc-actions">
+        <button class="btn primary" @onclick="StartAllAsync" disabled="@isBusy">🚀 Start</button>
+        <button class="btn warning" @onclick="StopAllAsync" disabled="@isBusy">🛑 Stop</button>
+        <button class="btn neutral" @onclick="RefreshOnceAsync" disabled="@isBusy">🔄 Refresh</button>
+        <button class="btn danger" @onclick="StopAllForceAsync" disabled="@isBusy">💀 Force</button>
+    </div>
+
+    <!-- Grid für Statuskarten + API-Panel -->
+    <div class="cc-grid">
+        <div class="status-section">
+            <div class="status-card @(localUp ? "online" : "offline")">
+                <h3>Local Server</h3>
+                <p>@(localUp ? "Online ✅" : "Offline ❌")</p>
+            </div>
+
+            <div class="status-card @(xampUp ? "online" : "offline")">
+                <h3>XAMPP</h3>
+                <p>@(xampUp ? "Running ⚙️" : "Stopped 💤")</p>
+            </div>
+
+            <div class="status-card @(ngrokUp ? "online" : "offline")">
+                <h3>ngrok</h3>
+                <p>@(ngrokUp ? "Connected 🌐" : "Disconnected 🚫")</p>
+            </div>
+        </div>
+
+        <aside class="api-status-panel">
+            <h3>📈 API Status Verlauf</h3>
+            <div class="status-history">
+                @foreach (var entry in StatusLogService.Entries)
+                {
+                    <div class="status-bar-segment @(entry.IsOnline ? "up" : "down")"
+                         title="@($"{entry.Time:HH:mm:ss} - {(entry.IsOnline ? "Online" : "Offline")}")"></div>
+                }
+            </div>
+
+            <p class="last-update">
+                Letzte Aktualisierung:
+                <strong>@StatusLogService.Entries.LastOrDefault()?.Time.ToString("HH:mm:ss") - @StatusLogService.Status.ToString()</strong>
+            </p>
+
+            @if (apiChecked)
+            {
+                <p class="api-check @(apiStatus ? "ok" : "fail")">
+                    @(apiStatus ? "✅ API erreichbar" : "❌ API nicht erreichbar")
+                </p>
+
+                @if (!string.IsNullOrEmpty(error))
+                {
+                    <p class="error">Fehler: @error</p>
+                }
+            }
+
+            @if (StatusLogService.Status.ToString() == "online")
+            {
+                <button class="btn home" @onclick="GoToStartseite">🏠 Startseite</button>
+            }
+        </aside>
+    </div>
+
+    <article class="logs">
+        <div class="log-column">
+            <h2>📜 Live Log</h2>
+            <div id="logBox" class="log-box">
+                <pre>@logText</pre>
+            </div>
+
+            <div class="log-actions">
+                <button class="btn small" @onclick="ReloadLogAsync">🔄 Neu laden</button>
+                <button class="btn danger small" @onclick="ClearLogAsync">🗑 Log löschen</button>
+            </div>
+        </div>
+
+        <!-- Kleinere Ordnerübersicht daneben -->
+        <div class="log-column">
+            <div class="folders">
+                 <h2>📂 Ordnerübersicht</h2>
+                @if (folders is not null)
+                {
+                    <div class="folder-list">
+                        @foreach (var folder in folders)
+                        {
+                            var isTest = Path.GetFileName(folder) == "test-results";
+                            <div class="folder-item @(isTest ? "alert" : "")">
+                                <i class="fi fi-rr-folder"></i>
+                                <span>@Path.GetFileName(folder)</span>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (FolderExists)
+                {
+                    <button class="btn danger small" @onclick="DeleteFolder">🗑 Test-Results löschen</button>
+                }
+            </div> 
+        </div>
+    </article>
+</section>
+
+
+
+
+@code {
+
+    // === Erweiterung: Live Log Verwaltung ===
+
+private string logFilePath = @"C:\Playwright\server_amm_log.txt"; // dein Logpfad
+private long lastLogSize = 0;
+    private string logText = "(lade...)";
+
+private async Task ReloadLogAsync()
+{
+    try
+    {
+        if (File.Exists(logFilePath))
+        {
+            logText = await File.ReadAllTextAsync(logFilePath);
+            await JS.InvokeVoidAsync("scrollLogToBottomByClass", "log-box");
+        }
+        else
+        {
+            logText = "⚠️ Keine Log-Datei gefunden.";
+        }
+    }
+    catch (Exception ex)
+    {
+        logText = "❌ Fehler beim Lesen der Log-Datei: " + ex.Message;
+    }
+
+    // ERST rerendern …
+    await InvokeAsync(StateHasChanged);
+
+    // … DANN scrollen
+    await JS.InvokeVoidAsync("scrollLogToBottomByClass", "log-box");
+
+}
+
+private async Task ClearLogAsync()
+{
+    try
+    {
+        if (File.Exists(logFilePath))
+        {
+            await File.WriteAllTextAsync(logFilePath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 🧹 Log gelöscht\n");
+            await ReloadLogAsync();
+        }
+    }
+    catch (Exception ex)
+    {
+        logText = "❌ Fehler beim Löschen: " + ex.Message;
+    }
+}
+
+// === Live Update Überwachung ===
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+    if (firstRender)
+    {
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(1500);
+
+                if (File.Exists(logFilePath))
+                {
+                    var currentSize = new FileInfo(logFilePath).Length;
+                    if (currentSize != lastLogSize)
+                    {
+                        lastLogSize = currentSize;
+                        await InvokeAsync(async () =>
+                        {
+                            await ReloadLogAsync();
+                            await JS.InvokeVoidAsync("scrollLogToBottom");
+                        });
+                    }
+                }
+            }
+        });
+    }
+}
+
+    //ContollCenter
+
+    private bool localUp = false;
+    private bool xampUp = false;
+    private bool ngrokUp = false;
+    private string logstartText = "(lade...)";
+    private string logoutText = "(lade...)";
+    private System.Timers.Timer refreshTimer;
+    private bool isBusy = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Timer: alle 5 Sekunden Status & Log aktualisieren
+        refreshTimer = new System.Timers.Timer(5000);
+        refreshTimer.Elapsed += async (s, e) => await InvokeAsync(async () => await RefreshAllAsync());
+        refreshTimer.AutoReset = true;
+        refreshTimer.Start();
+
+        await RefreshAllAsync();
+    }
+
+    private async Task RefreshOnceAsync() => await RefreshAllAsync();
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            localUp = await ProcMgr.IsLocalServerUpAsync();
+            ngrokUp = await ProcMgr.IsNgrokUpAsync();
+            xampUp = ProcMgr.IsXamppRunning();
+            logstartText = await ProcMgr.ReadLogAsync();
+            logoutText = await ProcMgr.ReadLogoutFileAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            logstartText = "(Fehler beim Refresh) " + ex.Message;
+        }
+    }
+
+    private async Task StartAllAsync()
+    {
+        isBusy = true;
+        try
+        {
+            await ProcMgr.AppendLogAsync("UI requested ServerStart");
+            var res = await ProcMgr.StartAllViaPythonAsync();
+            await ProcMgr.AppendLogAsync(res);
+            // kurzer Delay, dann neu prüfen
+            await Task.Delay(1500);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+
+    private async Task StopAllAsync()
+    {
+        isBusy = true;
+        try
+        {
+            await ProcMgr.AppendLogAsync("UI requested ServerShutdown");
+            var res = await ProcMgr.StopAllViaPythonAsync();
+            await ProcMgr.AppendLogAsync(res);
+            await Task.Delay(1000);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+
+    private async Task StopAllForceAsync()
+    {
+        isBusy = true;
+        try
+        {
+            var res = await ProcMgr.StopAllForceAsync();
+            await ProcMgr.AppendLogAsync(res);
+            await Task.Delay(800);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+
+
+
+    //Vorheriger Code
+
+    private async void GoToStartseite()
+    {
+        Navigation.NavigateTo("/Startseite");
+    }
+
+    private async void GoToControllCenter()
+    {
+        Navigation.NavigateTo("/controlcenter");
+    }
+
+    private string consoleOutput;
+
+    private async Task RunTest()
+    {
+        var response = await Http.GetFromJsonAsync<MyResponse>(URLs.PlaywrightURLGetJSON);
+        consoleOutput = response.Output; // Rohtext direkt übernehmen
+    }
+
+    public class MyResponse
+    {
+        public string Output { get; set; }
+        public string Error { get; set; }
+    }
+
+
+    //Wichtig
+    private string folderPath = URLs.TestResultsPath;
+    private bool FolderExists;
+    private string basePath = URLs.StandardPath; // Hier dein Basisordner
+    private List<string> folders = new();
+
+    private async void DeleteFolder()
+    {
+        if (Directory.Exists(folderPath))
+        {
+            Directory.Delete(folderPath, true);
+            FolderExists = false; // UI updaten
+
+            OutputButtonAnAus = "Ordner test-results wurde gelöscht!";
+            await JS.InvokeVoidAsync("OKMeldung");
+        }
+        OnInitialized();
+
+    }
+
+    private string? Username;
+    private string? Passwort;
+    private string? TEST;
+    private int versuche = 1;
+    private bool buttonGesperrt = false;
+
+    public class LoginInhalt
+    {
+        public string? username { get; set; }
+        public string? passwort { get; set; }
+    }
+
+    /*public async Task<bool> LoginVorgang(string username, string password)
+    {
+        string LoginURL = URLs.URLLogin;
+
+    HttpClient client = new HttpClient(handler);
+
+    Login login = new Login { username = username, passwort = password };
+    string jsonData = JsonSerializer.Serialize(login);
+    var content = new StringContent(jsonData, Encoding.UTF8, "application/json");
+    HttpResponseMessage response = await client.PostAsync(LoginURL, content);
+
+        if (response.IsSuccessStatusCode)
+        {
+            string responseBody = await response.Content.ReadAsStringAsync();
+    var tokenSpeichern = await response.Content.ReadAsStringAsync();
+    await SecureStorage.SetAsync("authToken", tokenSpeichern);
+            return true;
+        }
+        else
+        {
+            OutputGetPostPutDelete = "Fehler: " + response.StatusCode;
+            return false;
+        }
+    }
+
+    private async Task LoginButton()
+    {
+        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Passwort))
+        {
+    TEST = "Bitte geben Sie sowohl einen Benutzernamen als auch ein Passwort ein.";
+    return;
+    }
+
+        bool newLogin = await LoginVorgang(Username, Passwort);
+
+        if (newLogin)
+        {
+    var token = await SecureStorage.GetAsync("authToken");
+
+    UserVerwaltungService u1 = new UserVerwaltungService();
+
+    AppUserService.Username = Username;
+    Rolle = await u1.HoleUserRolle();
+    AppUserService.Rolle = Rolle;
+    int? userId = await u1.HoleUserID();
+    AppUserService.UserID = userId;
+
+    //OutputGetPostPutDelete += $"\n Username: {Username} || Passwort: {Passwort} || Rolle: {Rolle} || User-ID: {userId}";
+
+    if (AutoAnmeldung == true)
+    {
+        await SpeichereLoginDatenAsync(Username, Passwort, Rolle, userId, token, AutoAnmeldung);
+        }
+
+    TEST = "Sie haben sich erfolgreich angemeldet!";
+    Navigation.NavigateTo("/Startseite");
+    }
+        else
+        {
+    if (versuche < 3)
+    {
+        TEST = $"Falsche Anmeldedaten! Versuch {versuche} von 3.";
+        versuche++;
+        }
+    else
+    {
+        TEST = "Zu viele Fehlversuche! Der Login-Button ist jetzt gesperrt.";
+        buttonGesperrt = true;
+        }
+    }
+    }*/
+
+
+    private Process apiProcess;
+    private string OutputButtonAnAus;
+    private string ErrorText;
+
+    private async void StartApi()
+    {
+        try
+        {
+            if (apiProcess == null || apiProcess.HasExited)
+            {
+                //Wichtig
+                //Lokal string dllPath = $@"{URLs.AMMWAPIPath}\bin\Debug\net8.0\Anime-Manga-Manwha-Web-API.dll";
+                string dllPath = $@"{URLs.AMMWAPIPath}\bin\Debug\net8.0\Anime-Manga-Manwha-Web-API.dll";
+
+                if (!File.Exists(dllPath))
+                {
+                    ErrorText = "❌ DLL nicht gefunden: " + dllPath;
+                    await JS.InvokeVoidAsync("ERRORMeldung");
+                    StateHasChanged();
+                    return;
+                }
+
+                apiProcess = new Process();
+                apiProcess.StartInfo.FileName = "dotnet";
+                //Lokal apiProcess.StartInfo.Arguments = $@"run --project ""{URLs.AMMWAPIPath}\Anime-Manga-Manwha-Web-API-Local.csproj"" --no-build";
+                apiProcess.StartInfo.Arguments = $@"run --project ""{URLs.AMMWAPIPath}\Anime-Manga-Manwha-Web-API.csproj"" --no-build";
+                apiProcess.StartInfo.WorkingDirectory = $@"{URLs.AMMWAPIPath}";
+                apiProcess.StartInfo.UseShellExecute = false;
+                apiProcess.StartInfo.CreateNoWindow = false; // zum Test lieber sichtbar
+                apiProcess.Start();
+
+                await Task.Delay(5000); // z.B. alle 10 Sekunden prüfen
+                StateHasChanged();
+
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                var response = await Http.GetAsync(URLs.HealthCheckURL, cts.Token);
+                var newStatus = response.IsSuccessStatusCode ? "online" : "offline";
+
+                if (newStatus == "online")
+                {
+                    OutputButtonAnAus = "API-Local gestartet!\nSie werden in kürze zur Startseite gebracht.";
+                    await JS.InvokeVoidAsync("OKMeldung");
+                    await Task.Delay(5000); // z.B. alle 10 Sekunden prüfen
+                    Navigation.NavigateTo("/Startseite");
+                }
+
+            }
+            else
+            {
+                OutputButtonAnAus = "API läuft bereits!";
+                await JS.InvokeVoidAsync("OKMeldung");
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "FehlerMeldung: " + ex.Message;
+            await JS.InvokeVoidAsync("ERRORMeldung");
+            StateHasChanged();
+        }
+        apiChecked = false;
+        StateHasChanged();
+    }
+
+    private async void StopApi()
+    {
+        if (apiProcess != null && !apiProcess.HasExited)
+        {
+            apiProcess.Kill();
+            apiProcess.Dispose();
+
+            OutputButtonAnAus = "API gestoppt!";
+            await JS.InvokeVoidAsync("OKMeldung");
+            apiChecked = false;
+            StateHasChanged();
+        }
+    }
+
+
+
+    private double progressPercent = 0;
+    private System.Timers.Timer? timerBalken;
+    private int secondsPassed = 0;
+
+    private void OnTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
+    {
+        secondsPassed++;
+
+        if (secondsPassed <= 4)
+        {
+            progressPercent = secondsPassed * 25; // 4 Sekunden = 100%
+        }
+        else
+        {
+            secondsPassed = 0;
+            progressPercent = 0;
+        }
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    protected override void OnInitialized()
+    {
+        FolderExists = Directory.Exists(folderPath);
+        if (Directory.Exists(basePath))
+        {
+            folders = Directory.GetDirectories(basePath).ToList();
+        }
+
+        apiStatus = string.Equals(ApiStatusService.Status, "true", StringComparison.OrdinalIgnoreCase);
+        if (apiStatus == true)
+        {
+            apiChecked = true;
+        }
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+
+        timerBalken = new System.Timers.Timer(1000); // jede Sekunde
+        timerBalken.Elapsed += OnTimerElapsed;
+        timerBalken.AutoReset = true;
+        timerBalken.Start();
+
+    }
+
+    /*public void Dispose()
+    {
+        timerBalken?.Stop();
+        timerBalken?.Dispose();
+    }*/
+
+
+    private bool apiStatus = false;
+    private bool apiChecked = false;
+    private string? error;
+
+    private async Task CheckApi()
+    {
+        try
+        {
+            error = null;
+            apiStatus = await Http.GetFromJsonAsync<bool>(URLs.HealthCheckURL);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        apiChecked = true;
+        StateHasChanged();
+    }
+}

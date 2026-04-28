@@ -1,0 +1,691 @@
+﻿@page "/ToDos"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<body>
+    <!--<h3>Status: @ApiStatusService.Status</h3>-->
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+        <div>@Testoburlonline</div>
+    }
+    else
+    {
+    <header>
+        TO DOS
+    </header>
+
+    <!-- Suchfeld -->
+    <div class="SearchBox">
+        <input type="text" placeholder="Suche nach Name..."
+                @bind="searchTerm"
+                @bind:event="oninput"
+                class="SearchBoxInput" />
+
+        <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button>
+
+        <select class="MangaDatenBearbeitungButtons Center" @onchange="OnStatusChanged">
+            <option value="false" disabled="@(TableStatus == false)" selected>NOCH OFFEN [@AnzahlToDosOffen]</option>
+            <option value="true" disabled="@(TableStatus == true)">ERLEDIGT [@AnzahlToDosErledigt]</option>
+        </select>
+
+        <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+        <button @onclick='() => ToDosEditChange(false)' class="MangaDatenAddButton Center"><i class="fi fi-rr-add"></i></button>
+
+    </div>
+
+    <section>
+        <div id="messageBox" class="message">@TEST</div>
+
+        <article class="AnzeigeDaten">
+            <table class="TableInhalt">
+                <thead>
+                    <tr>
+                        <th @onclick="() => SortTable(nameof(ToDosInhalt.aufgabenID))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                        <th @onclick="() => SortTable(nameof(ToDosInhalt.toDo))" class="TableWidth65 MobileInfo Center">To Do</th>
+                        <th @onclick="() => SortTable(nameof(ToDosInhalt.bisWann))" class="TableWidth25 MobileNonInfo Center">Bis Wann</th>
+                        <!--<th @onclick="() => SortTable(nameof(ToDosInhalt.erledigt))" class="TableWidth10 Center">Erledigt</th>
+                        <th class="TableWidth10 Center">Edit</th>-->
+                    </tr>
+                </thead>
+                <tbody>
+                    <!--<tr>
+                        <td class="TableWidth7_5 Center">
+                            <input type="number" @bind="AufgabenID2" readonly />
+                        </td>
+                        <td class="TableWidth40 Left">
+                            <input type="text" @bind="ToDo" />
+                        </td>
+                        <td class="TableWidth10 Right">
+                            <input type="date" @bind="BisWann" />
+                        </td>
+                        <td class="TableWidth10 Center">
+                            <span class="Center"><i class="fi fi-rr-cross"></i></span>
+                        </td>
+                        <td class="TableWidth10 Center">
+                            <button @onclick="POSTToDo"><i class="fi fi-rr-add"></i></button>
+                        </td>
+                    </tr>-->
+                    @if (todos == null)
+                    {
+                        <tr><td colspan="7">Lade Daten...</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var todo in filteredTodos.Where(t => t.erledigt == TableStatus))
+                        {
+                            <tr @onclick="() => SelectRow(todo.aufgabenID)" style="cursor: pointer;" class="@GetRowClass(todo.aufgabenID)">
+                                <td class="TableWidth10 MobileNonInfo Right">@todo.aufgabenID</td>
+                                <td class="TableWidth65 MobileInfo Left">@todo.toDo</td>
+                                <td class="TableWidth25 MobileNonInfo Right">@todo.bisWann</td>
+                            </tr>
+
+                            bool isEditing = selectedToDo?.aufgabenID == todo.aufgabenID;
+
+                            <!--<tr @onclick="() => SelectToDo(new ToDosInhalt {
+                                aufgabenID = todo.aufgabenID,
+                                toDo = todo.toDo,
+                                bisWann = todo.bisWann,
+                                erledigt = todo.erledigt,
+                            })" class="@GetRowClass(todo.aufgabenID)" style="cursor: pointer;">
+
+                                <td class="TableWidth7_5 Center">
+                                    @if (isEditing)
+                                    {
+                                        <input type="number" @bind="selectedToDo.aufgabenID" readonly />
+                                    }
+                                    else
+                                    {
+                                        @todo.aufgabenID
+                                    }
+                                </td>
+
+                                <td class="TableWidth40 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="text" @bind="selectedToDo.toDo" />
+                                    }
+                                    else
+                                    {
+                                        @todo.toDo
+                                    }
+                                </td>
+
+                                <td class="TableWidth12_5 Left">
+                                    @if (isEditing)
+                                    {
+                                        <input type="date" @bind="selectedToDo.bisWann" />
+                                    }
+                                    else
+                                    {
+                                        @(todo.bisWann.HasValue? todo.bisWann.Value.ToString("dd.MM.yyyy") : "")
+                                    }
+                                </td>
+
+                                <td class="TableWidth10 Center">
+                                    @if (isEditing)
+                                    {
+                                        <input type="checkbox" @bind="selectedToDo.erledigt" />
+                                    }
+                                    else
+                                    {
+                                        if (todo.erledigt == true)
+                                        {
+                                            <i class="fi fi-rr-check"></i>
+                                        }
+                                        else
+                                        {
+                                            <i class="fi fi-rr-cross"></i>
+                                        }
+                                    }
+                                </td>
+                                <td class="TableWidth10 Center">
+                                    @if (isEditing)
+                                    {
+                                        <button @onclick:stopPropagation="true" @onclick="PUTToDo"><i class="fi fi-rr-pencil"></i></button>
+                                        <button @onclick:stopPropagation="true" @onclick="DELETEToDo"><i class="fi fi-rr-trash"></i></button>
+                                        <button @onclick:stopPropagation="true" @onclick="CancelEdit"><i class="fi fi-rr-cross"></i></button>
+                                    }
+                                </td>
+                            </tr>-->
+                        }
+                    }
+                </tbody>
+            </table>
+        </article>
+
+        @if (isExpandedEdit || isExpandedAdd)
+        {
+            <div class="popup-overlay" @onclick="CancelEdit">
+                <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+                <div class="popup-card" @onclick:stopPropagation="true">
+                    <h2>@(ToDosEdit == false ? "Anime hinzufügen" : "Anime bearbeiten")</h2>
+
+                    <div class="form-group">
+                        <label>ID</label>
+                        @if (ToDosEdit == false)
+                        {
+                            <input type="number" @bind="AufgabenID2" readonly />
+                        }
+                        else
+                        {
+                            <input type="number" @bind="AufgabenID" readonly />
+                        }
+                    </div>
+
+                    <div class="form-group">
+                        <label>To Do</label>
+                        <input type="text" @bind="ToDo" placeholder="To Do eingeben" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Bis Wann</label>
+                        <input type="date" @bind="BisWann" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Erledigt</label>
+                        <input type="checkbox" @bind="Erledigt" />
+                    </div>
+
+                    <div class="popup-actions">
+                        <button class="btn cancel" @onclick="CancelEdit">
+                            <i class="fi fi-rr-cross"></i> Schließen
+                        </button>
+                        @if (ToDosEdit == false)
+                        {
+                            <button class="btn add" @onclick="POSTToDo">
+                                <i class="fi fi-rr-add"></i> Hinzufügen
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn delete" @onclick="DELETEToDo">
+                                <i class="fi fi-rr-trash"></i> Löschen
+                            </button>
+                            <button class="btn save" @onclick="PUTToDo">
+                                <i class="fi fi-rr-pencil"></i> Speichern
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </section>
+    }
+</body>
+
+@code {
+
+
+
+    public string Testoburlonline;
+
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+    private bool isExpandedOngiong = false;
+    private bool isExpandedDone = false;
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        bool newStatus = Convert.ToBoolean(e.Value?.ToString() ?? string.Empty);
+        await TableStatusChange(newStatus);
+    }
+
+    private bool ToDosEdit = false;
+
+    private void ToDosEditChange(bool status)
+    {
+        ToDosEdit = status;
+
+        if (ToDosEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            ToDo = "";
+            BisWann = null;
+            Erledigt = false;
+        }
+    }
+
+    private string searchTerm = "";
+    private List<ToDosOptions.ToDos> filteredTodos = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredTodos = todos?.ToList() ?? new();
+        }
+        else
+        {
+            filteredTodos = todos?
+                .Where(a => a.toDo != null &&
+                            a.toDo.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+    private bool TableStatus = false; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(bool status)
+    {
+        TableStatus = status;
+    }
+
+    public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+    }
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !initialized)
+        {
+            initialized = true;
+            _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+        }
+        //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+        HttpClient client = new HttpClient();
+
+        while (true)
+        {
+            try
+            {
+                var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+                apiAvailable = response.IsSuccessStatusCode;
+
+                if (apiAvailable)
+                {
+                    IsLoading = false;
+                    Testoburlonline = "Eigentlich false";
+
+                    await ReloadAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    TEST = "API nicht erreichbar.";
+                    IsLoading = true;
+                    Testoburlonline = "Schauen ob fehler ist";
+
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception ex)
+            {
+                TEST = $"Fehler: {ex.Message}";
+                apiAvailable = false;
+                IsLoading = true;
+
+                Testoburlonline = ex.Message;
+                await InvokeAsync(StateHasChanged);
+            }
+            await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+        }
+    }
+
+    public string TEST = "";
+
+    public class ToDosInhalt
+    {
+        public int? aufgabenID { get; set; }
+        public string? toDo { get; set; }
+        public DateOnly? bisWann { get; set; }
+        public bool? erledigt { get; set; }
+    }
+
+    private int? AufgabenID = 1;
+    private int? AufgabenID2 = 1;
+    private string? ToDo;
+    private DateOnly? BisWann;
+    private bool? Erledigt;
+
+
+    private int? lastNumber;
+    private List<ToDosOptions.ToDos> todos;
+    ToDosInhalt? selectedToDo;
+
+    private string currentSortColumn;
+    private bool sortAscending = true;
+
+    private bool isEditing = false;
+
+
+    async Task CancelEdit()
+    {
+        selectedToDo = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+        
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        GetToDoById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectToDo(ToDosInhalt todo)
+    {
+        selectedToDo = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == todo.aufgabenID) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedToDo = new ToDosInhalt
+            {
+                aufgabenID = todo.aufgabenID,
+                toDo = todo.toDo,
+                bisWann = todo.bisWann,
+                erledigt = todo.erledigt
+            };
+
+        selectedId = selectedToDo.aufgabenID;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " +todo.aufgabenID +" ausgewählt! "; 
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (todos != null)
+        {
+            todos = sortAscending
+                ? todos.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : todos.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+
+    /*private void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending; // Toggle sort direction
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (todos != null)
+        {
+            todos = columnName switch
+            {
+                nameof(ToDosInhalt.aufgabenID) => sortAscending
+                    ? todos.OrderBy(m => m.aufgabenID).ToList()
+                    : todos.OrderByDescending(m => m.aufgabenID).ToList(),
+                nameof(ToDosInhalt.toDo) => sortAscending
+                    ? todos.OrderBy(m => m.toDo).ToList()
+                    : todos.OrderByDescending(m => m.toDo).ToList(),
+                nameof(ToDosInhalt.bisWann) => sortAscending
+                    ? todos.OrderBy(m => m.bisWann).ToList()
+                    : todos.OrderByDescending(m => m.bisWann).ToList(),
+                nameof(ToDosInhalt.erledigt) => sortAscending
+                    ? todos.OrderBy(m => m.erledigt).ToList()
+                    : todos.OrderByDescending(m => m.erledigt).ToList(),
+                _ => todos
+            };
+        }
+    }*/
+
+
+    private int? AnzahlToDosOffen;
+    private int? AnzahlToDosErledigt;
+
+    private async Task ReloadAsync()
+    {
+        ToDosOptions t1 = new ToDosOptions();
+        todos = await t1.HoleAlleToDos();
+        AnzahlToDosOffen = todos.Count(a => a.erledigt == false);
+        AnzahlToDosErledigt = todos.Count(a => a.erledigt == true);
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.ToDosURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var todo in todos)
+                {
+                    lastNumber = todo.aufgabenID;
+                    AufgabenID2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.ToDosURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+
+
+
+    /*private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }*/
+
+    private async Task<string> GetToDoById(int? IDNumberEingegeben)
+    {
+        selectedId = AufgabenID; // Aktualisiert die ausgewählte ID
+
+        ToDosOptions t2 = new ToDosOptions();
+        var ToDos = await t2.HoleToDoById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        //await JS.InvokeVoidAsync("OKMeldung");
+
+        if (ToDos == null)
+        {
+            string error = "Dieser Wert ist leider nicht vorhanden";
+            return error;
+        }
+        else
+        {
+            AufgabenID = ToDos.aufgabenID;
+            ToDo = ToDos.toDo;
+            BisWann = ToDos.bisWann;
+            Erledigt = ToDos.erledigt;
+
+            ToDosEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            string ausgabe = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+            return ausgabe;
+        }
+    }
+
+
+
+    public async Task GETToDo()
+    {
+        string GetAusgabe = await GetToDoById(AufgabenID);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+    }
+
+
+    public async Task POSTToDo()
+    {
+        ToDosOptions todo = new ToDosOptions();
+        string PostToDo = await todo.PostToDo(AufgabenID2, ToDo, BisWann, false);
+        TEST = PostToDo;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        AufgabenID = null;
+        ToDo = "";
+        BisWann = null;
+        Erledigt = false;
+    }
+
+
+    public async Task PUTToDo()
+    {
+        ToDosOptions todo = new ToDosOptions();
+        //TEST = "HALLO" + selectedToDo.aufgabenID+"; "+ selectedToDo.toDo + " ; " + selectedToDo.bisWann +";"+ selectedToDo.erledigt+"; HALLO";
+        string PutToDo = await todo.PutToDo(AufgabenID, ToDo, BisWann, Erledigt);
+        TEST = PutToDo;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedToDo = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+
+    public async Task DELETEToDo()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        ToDosOptions todo = new ToDosOptions();
+        string DeleteToDo = await todo.DeleteToDo(AufgabenID);
+        TEST = DeleteToDo;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedToDo = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        AufgabenID = null;
+        ToDo = "";
+        BisWann = null;
+        Erledigt = false;
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

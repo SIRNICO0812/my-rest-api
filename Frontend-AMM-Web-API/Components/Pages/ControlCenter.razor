@@ -1,0 +1,130 @@
+﻿@page "/controlcenter"
+@using YourApp.Services
+@inject ProcessManager ProcMgr
+@using System.Timers
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/controlcenter.css" />
+
+<h2>Control Center</h2>
+
+<div class="buttons">
+    <button class="btn start" @onclick="StartAllAsync" disabled="@isBusy">Starten</button>
+    <button class="btn stop" @onclick="StopAllAsync" disabled="@isBusy">Beenden</button>
+    <button class="btn refresh" @onclick="RefreshOnceAsync" disabled="@isBusy">Status neu prüfen</button>
+    <button class="btn stopforce" @onclick="StopAllForceAsync" disabled="@isBusy">Erzwingt Stop</button>
+</div>
+
+<hr />
+
+<div class="status-cards">
+    <div class="card @(localUp ? "up" : "down")">
+        <div class="title">Local Server</div>
+        <div class="value">@((localUp) ? "✅ erreichbar" : "❌ nicht erreichbar")</div>
+    </div>
+
+    <div class="card @(xampUp ? "up" : "down")">
+        <div class="title">XAMPP</div>
+        <div class="value">@((xampUp) ? "✅ läuft" : "❌ nicht aktiv")</div>
+    </div>
+
+    <div class="card @(ngrokUp ? "up" : "down")">
+        <div class="title">ngrok</div>
+        <div class="value">@((ngrokUp) ? "✅ läuft" : "❌ nicht aktiv")</div>
+    </div>
+</div>
+
+<hr />
+
+<h4>Live-Log</h4>
+<div class="logbox">
+    <pre>@logText</pre>
+</div>
+
+<hr />
+
+<h4>logout.txt</h4>
+<div class="logbox">
+    <pre>@logoutText</pre>
+</div>
+
+@code {
+    private bool localUp = false;
+    private bool xampUp = false;
+    private bool ngrokUp = false;
+    private string logText = "(lade...)";
+    private string logoutText = "(lade...)";
+    private System.Timers.Timer refreshTimer;
+    private bool isBusy = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Timer: alle 5 Sekunden Status & Log aktualisieren
+        refreshTimer = new System.Timers.Timer(5000);
+        refreshTimer.Elapsed += async (s, e) => await InvokeAsync(async () => await RefreshAllAsync());
+        refreshTimer.AutoReset = true;
+        refreshTimer.Start();
+
+        await RefreshAllAsync();
+    }
+
+    private async Task RefreshOnceAsync() => await RefreshAllAsync();
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            localUp = await ProcMgr.IsLocalServerUpAsync();
+            ngrokUp = await ProcMgr.IsNgrokUpAsync();
+            xampUp = ProcMgr.IsXamppRunning();
+            logText = await ProcMgr.ReadLogAsync();
+            logoutText = await ProcMgr.ReadLogoutFileAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            logText = "(Fehler beim Refresh) " + ex.Message;
+        }
+    }
+
+    private async Task StartAllAsync()
+    {
+        isBusy = true;
+        try
+        {
+            await ProcMgr.AppendLogAsync("UI requested ServerStart");
+            var res = await ProcMgr.StartAllViaPythonAsync();
+            await ProcMgr.AppendLogAsync(res);
+            // kurzer Delay, dann neu prüfen
+            await Task.Delay(1500);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+
+    private async Task StopAllAsync()
+    {
+        isBusy = true;
+        try
+        {
+            await ProcMgr.AppendLogAsync("UI requested ServerShutdown");
+            var res = await ProcMgr.StopAllViaPythonAsync();
+            await ProcMgr.AppendLogAsync(res);
+            await Task.Delay(1000);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+
+    private async Task StopAllForceAsync()
+    {
+        isBusy = true;
+        try
+        {
+            var res = await ProcMgr.StopAllForceAsync();
+            await ProcMgr.AppendLogAsync(res);
+            await Task.Delay(800);
+            await RefreshAllAsync();
+        }
+        finally { isBusy = false; }
+    }
+}

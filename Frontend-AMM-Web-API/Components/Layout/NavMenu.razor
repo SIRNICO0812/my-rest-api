@@ -1,0 +1,418 @@
+﻿@using Frontend_AMM_Web_API.Models
+@inject HttpClient Http
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+@inject NavigationManager Navigation
+@inject APIStatusService ApiStatusService
+@inject APIStatusService StatusLogService
+@using System.Diagnostics
+@using System.IO
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <!--<a class="navbar-brand" href="">Frontend-AMM-Web-API</a>-->
+        <div class="StatusAktuell">
+            <div class="DivApiChecker">
+                <table>
+                    <thead>
+                    </thead>
+                    <tfoot>
+                        <tr>
+                            <td colspan="2">
+                                <div class="ErrorText">
+                                    @Fehlermeldung
+                                </div>
+                            </td>
+                        </tr>
+                    </tfoot>
+                    <tbody>
+                        <tr>
+                            <td rowspan="2"><div @onclick="Login" class="@GetStatusClass()" style="width:80px;height:80px;border-radius:50%;margin-bottom:1rem;float:left;"></div></td>
+                            <td @onclick="Login">API Live-Status</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                @(connectionStatus switch
+                                {
+                                    "online" => "✅ API ERREICHBAR",
+                                    "offline" => "❌ API NICHT ERREICHBAR",
+                                    _ => "⏳ Verbindung wird geprüft..."
+                                })
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2">
+                                @foreach (var log in statusLogNew.TakeLast(4).Reverse())
+                                {
+                                    <div>@log.Symbol @log.Time <!--@log.Status--></div>
+                                }
+                            </td>
+                        </tr>
+
+                        <!--<tr>
+                            <td>
+                                @(connectionStatus switch
+                                {
+                                        "online" => "✅ API ERREICHBAR",
+                                        "offline" => "❌ API NICHT ERREICHBAR",
+                                        _ => "⏳ Verbindung wird geprüft..."
+                                })
+                            </td>
+                        </tr>-->
+                        <!--<tr>
+                            <!--Alt und funkt ned richtig<td>
+                                @foreach (var log in statusLog.TakeLast(4).Reverse())
+                                {
+                                        <div>@log @connectionStatus</div>
+                                }
+                            </td>-->
+                        <!--<td>
+                                <div>
+                                    @if (connectionStatus == "online")
+                                    {
+                                            <button @onclick= "StopApi" > API aus </button >
+                                    }
+                                    @if (connectionStatus == "offline")
+                                    {
+                                            <button @onclick="StartApi">API ein</button>
+                                    }
+                                    <p>@OutputButtonAnAus</p>
+                                </div>
+                            </td>->
+                        </tr>-->
+                        <!--<tr>
+                            <td style="display:flex; align-items:flex-end; gap:5px; height:150px;">
+                                @foreach (var entry in StatusLogService.Entries)
+                                {
+                                        <div style="
+                                    width:100%;
+                                    height:@(entry.IsOnline ? "100%" : "30%");
+                                    background-color:@(entry.IsOnline ? "green" : "red");
+                                    border-radius:3px;
+                                    "
+                                             title="@($"{entry.Time:HH:mm:ss} - {(entry.IsOnline ? "Online" : "Offline")}")">
+                                        </div>
+                                }
+                            </td>
+                        </tr>-->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <div>
+        <img src="img/AMMLogo.png" alt="AMMLogo" class="Bild" />
+    </div>
+    <nav class="flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="Startseite" Match="NavLinkMatch.All">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> STARTSEITE
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="MangaList">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> MANGA LIST
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="MangaRead">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> MANGA READ
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="ManwhaList">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> MANWHA LIST
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="ManwhaRead">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> MANWHA READ
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="AnimeList">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> ANIME LIST
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="AnimeWatch">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> ANIME WATCH
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="ToDos">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> TO DOS
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="dcrgperson">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> DC-Person
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="dcrgrelationship">
+                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> DC-Relationship
+            </NavLink>
+        </div>
+    </nav>
+</div>
+
+@code {
+    private async void Login()
+    {
+        Navigation.NavigateTo("/");
+    }
+
+    /*private Process apiProcess;
+    private string OutputButtonAnAus;
+
+    private void StartApi()
+    {
+        try
+        {
+            if (apiProcess == null || apiProcess.HasExited)
+            {
+                string dllPath = @"C:\Users\nscha\OneDrive\Playwright\Anime-Manga-Manwha-Web-API\Anime-Manga-Manwha-Web-API\bin\Debug\net8.0\Anime-Manga-Manwha-Web-API.dll";
+
+                if (!File.Exists(dllPath))
+                {
+                    OutputButtonAnAus = "❌ DLL nicht gefunden: " + dllPath;
+                    StateHasChanged();
+                    return;
+                }
+
+                apiProcess = new Process();
+                apiProcess.StartInfo.FileName = "dotnet";
+                apiProcess.StartInfo.Arguments = @"run --project ""C:\Users\nscha\OneDrive\Playwright\Anime-Manga-Manwha-Web-API\Anime-Manga-Manwha-Web-API\Anime-Manga-Manwha-Web-API.csproj"" --no-build";
+                apiProcess.StartInfo.WorkingDirectory = @"C:\Users\nscha\OneDrive\Playwright\Anime-Manga-Manwha-Web-API\Anime-Manga-Manwha-Web-API";
+                apiProcess.StartInfo.UseShellExecute = false;
+                apiProcess.StartInfo.CreateNoWindow = false; // zum Test lieber sichtbar
+                apiProcess.Start();
+
+                OutputButtonAnAus = "API gestartet!";
+                StateHasChanged();
+            }
+            else
+            {
+                OutputButtonAnAus = "API läuft bereits!";
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            OutputButtonAnAus = "Fehler: " + ex.Message;
+            StateHasChanged();
+        }
+    }
+
+
+
+        /*private void StopApi()
+        {
+            if (apiProcess != null && !apiProcess.HasExited)
+            {
+                apiProcess.Kill();
+                apiProcess.Dispose();
+
+                OutputButtonAnAus = "API gestoppt!";
+                StateHasChanged();
+    }
+        }*/
+
+    private int CheckTimer = 5000;
+    private bool apiStatus;
+    private bool isCheckingApi = false;
+    private List<string> statusLog = new();
+    private List<ApiLogEntry> statusLogNew = new();
+
+    //private System.Timers.Timer? timer;
+
+    private string Fehlermeldung = "";
+
+    private string Ongoing = "ONGOING";
+    private string Finished = "FINISHED";
+
+    private System.Timers.Timer? timer;
+    private string connectionStatus = "checking"; // "checking", "online", "offline"
+
+    protected override void OnInitialized()
+    {
+        connectionStatus = "checking";
+        _ = CheckApiStatus(); // Initialer Check sofort
+        var repeatTimer = new System.Timers.Timer(CheckTimer);
+        repeatTimer.Elapsed += async (_, _) =>
+        {
+            await InvokeAsync(async () => await CheckApiStatus());
+        };
+        repeatTimer.AutoReset = true;
+        repeatTimer.Start();
+    }
+
+    /*protected override void OnInitialized()
+    {
+        // Gleich beim Start Status auf "checking"
+        //connectionStatus = "checking";
+
+        // Timer zum ersten Check nach kurzer Zeit
+        /*timer = new System.Timers.Timer(CheckTimer);
+        timer.Elapsed += async (_, _) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                connectionStatus = "checking"; // Status setzen
+                StateHasChanged();
+
+                await CheckApiStatus(); // API prüfen
+            });
+        };
+        timer.AutoReset = false;
+        timer.Start();*//*
+
+        // Dauerhafter Timer danach (für wiederholte Checks)
+        var repeatTimer = new System.Timers.Timer(CheckTimer);
+        repeatTimer.Elapsed += async (_, _) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                //connectionStatus = "checking";
+                //StateHasChanged();
+
+                await CheckApiStatus();
+            });
+        };
+        repeatTimer.AutoReset = true;
+        repeatTimer.Start();
+    }*/
+
+    /*private async Task CheckApiStatus()
+    {
+        try
+        {
+                //ApiStatusService.Status = "checking";
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var response = await Http.GetAsync(URLs.HealthCheckURL, cts.Token);
+            //connectionStatus = response.IsSuccessStatusCode ? "online" : "offline";
+                //ApiStatusService.Status = response.IsSuccessStatusCode ? "online" : "offline";
+            statusLog.Add($"✅ {DateTime.Now:T}");
+
+            var newStatus = response.IsSuccessStatusCode ? "online" : "offline";
+
+            // Nur bei Statusänderung aktualisieren
+            if (newStatus != connectionStatus)
+            {
+                connectionStatus = newStatus;
+                ApiStatusService.Status = newStatus;
+                //statusLog.Add($"{(newStatus == "online" ? "✅" : "❌")} {DateTime.Now:T} 1.0\n");
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            //connectionStatus = "offline";
+                //ApiStatusService.Status = "offline";
+            statusLog.Add($"❌ {DateTime.Now:T}");
+
+            if (connectionStatus != "offline")
+            {
+                connectionStatus = "offline";
+                ApiStatusService.Status = "offline";
+                //statusLog.Add($"❌ {DateTime.Now:T} 1.0\n");
+                StateHasChanged();
+            }
+        }
+        StateHasChanged();
+    }*/
+
+    public class ApiLogEntry
+    {
+        public string Symbol { get; set; } = "";
+        public string Time { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+
+    private async Task CheckApiStatus()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var response = await Http.GetAsync(URLs.HealthCheckURL, cts.Token);
+            var newStatus = response.IsSuccessStatusCode ? "online" : "offline";
+
+            if (response.IsSuccessStatusCode)
+            {
+                statusLogNew.Add(new ApiLogEntry
+                {
+                    Symbol = "✅",
+                    Time = DateTime.Now.ToString("T"),
+                    Status = "online"
+                });
+            }
+            else
+            {
+                statusLogNew.Add(new ApiLogEntry
+                {
+                    Symbol = "❌",
+                    Time = DateTime.Now.ToString("T"),
+                    Status = "offline"
+                });
+            }
+
+            //statusLog.Add($"✅ {DateTime.Now:T}");
+
+            bool ok = response.IsSuccessStatusCode;
+
+            // Speichern im Service
+            ApiStatusService.AddEntry(ok);
+
+            // Status immer setzen – auch wenn er gleich bleibt
+            connectionStatus = newStatus;
+            ApiStatusService.Status = newStatus;
+
+
+        }
+        catch
+        {
+            //statusLog.Add($"❌ {DateTime.Now:T}");
+            statusLogNew.Add(new ApiLogEntry
+            {
+                Symbol = "❌",
+                Time = DateTime.Now.ToString("T"),
+                Status = "offline"
+            });
+
+            bool nok = false;
+
+            // Speichern im Service
+            ApiStatusService.AddEntry(nok);
+
+            connectionStatus = "offline";
+            ApiStatusService.Status = "offline";
+        }
+
+        // ⏬ Immer neu rendern, egal ob sich etwas geändert hat
+        StateHasChanged();
+    }
+
+    private string GetStatusClass() => connectionStatus switch
+    {
+        "online" => "status-online",
+        "offline" => "status-offline",
+        "checking" => "status-checking",
+        _ => "status-unknown"
+    };
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+    }
+}

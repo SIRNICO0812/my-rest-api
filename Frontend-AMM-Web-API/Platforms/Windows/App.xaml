@@ -1,0 +1,8 @@
+﻿<maui:MauiWinUIApplication
+    x:Class="Frontend_AMM_Web_API.WinUI.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:maui="using:Microsoft.Maui"
+    xmlns:local="using:Frontend_AMM_Web_API.WinUI">
+
+</maui:MauiWinUIApplication>

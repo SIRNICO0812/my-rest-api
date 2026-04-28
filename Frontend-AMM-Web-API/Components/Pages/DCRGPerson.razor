@@ -1,0 +1,600 @@
+﻿@page "/dcrgperson"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+@inject DCRGOptions DcrgService
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+
+<body>
+    <!--<h3>Status: @ApiStatusService.Status</h3>-->
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <header>DETECTIVE CONAN PERSON LIST</header>
+
+        <section>
+            <div id="messageBox" class="message">@TEST</div>
+
+            <!-- Suchfeld -->
+            <div class="SearchBox">
+                <input type="text" placeholder="Suche nach Name..."
+                       @bind="searchTerm"
+                       @bind:event="oninput"
+                       class="SearchBoxInput" />
+
+                <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button>
+
+                <select class="MangaDatenBearbeitungButtons Center" @onchange="OnStatusChanged">
+                    <option value="a" disabled="@(TableStatus == "a")" selected>ALIVE [@AnzahlDCRGPersonA]</option>
+                    <option value="d" disabled="@(TableStatus == "d")">DEAD [@AnzahlDCRGPersonD]</option>
+                    <option value="u" disabled="@(TableStatus == "u")">UNKNOWN [@AnzahlDCRGPersonU]</option>
+                </select>
+
+                <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+                <button @onclick='() => DCRGPersonEditChange(false)' class="MangaDatenAddButton Center"><i class="fi fi-rr-add"></i></button>
+
+            </div>
+
+            <!--<article class="AnzeigeDaten" style="height: @TableHeight;">-->
+            <article class="AnzeigeDaten">
+                <table class="TableInhalt">
+                    <thead>
+                        <tr>
+                            <th @onclick="() => SortTable(nameof(DCRGPersonCheckInhalt.pId))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                            <th @onclick="() => SortTable(nameof(DCRGPersonCheckInhalt.firstname))" class="TableWidth30 MobileInfo Center">Vorname</th>
+                            <th @onclick="() => SortTable(nameof(DCRGPersonCheckInhalt.lastname))" class="TableWidth30 MobileInfo Center">Nachname</th>
+                            <th @onclick="() => SortTable(nameof(DCRGPersonCheckInhalt.job))" class="TableWidth30 MobileInfo Center">Job</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (personcheck == null)
+                        {
+                            <tr><td colspan="7">Lade Daten...</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var a in filteredDCRGPersoncheck.Where(a => a.alive == TableStatus))
+                            {
+                                <tr @onclick="() => SelectRow(a.pId)" style="cursor: pointer;" class="@GetRowClass(a.pId)">
+                                    <td class="TableWidth10 MobileNonInfo Right">@a.pId</td>
+                                    <td class="TableWidth30 MobileInfo Left">@a.firstname</td>
+                                    <td class="TableWidth30 MobileInfo Left">@a.lastname</td>
+                                    <td class="TableWidth30 MobileInfo Left">@a.job</td>
+                                </tr>
+
+                                bool isEditing = selectedDCRGPerson?.pId == a.pId;
+                            }
+                        }
+                    </tbody>
+                </table>
+            </article>
+
+            @if (isExpandedEdit || isExpandedAdd)
+            {
+                <div class="popup-overlay" @onclick="CancelEdit">
+                    <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+                    <div class="popup-card" @onclick:stopPropagation="true">
+                        <h2>@(DCRGPersonEdit == false ? "DC-Person hinzufügen" : "DC-Person bearbeiten")</h2>
+
+                        <div class="form-group">
+                            <label>ID</label>
+                            @if (DCRGPersonEdit == false)
+                            {
+                                <input type="number" @bind="PID2" readonly />
+                            }
+                            else
+                            {
+                                <input type="number" @bind="PID" readonly />
+                            }
+                        </div>
+
+                        <div class="form-group">
+                            <label>Vorname</label>
+                            <input type="text" @bind="Firstname" placeholder="Vorname eingeben" />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Nachname</label>
+                            <input type="text" @bind="Lastname" placeholder="Nachname eingeben" />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Job</label>
+                            <input @bind="Job" placeholder="Job suchen..." list="jobList" />
+                            <datalist id="jobList">
+                                @foreach (var job in AllJobs)
+                                {
+                                    <option value="@job"></option>
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Status</label>
+                            <select class="MangaDatenBearbeitungButtons" @bind="Alive">
+                                <option value="" selected>-- Status auswählen --</option>
+                                <option value="a">Alive</option>
+                                <option value="d">Dead</option>
+                                <option value="u">Unknown</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Notiz</label>
+                            <input type="text" @bind="Note" placeholder="Weitere Anmerkungen zur Person" />
+                        </div>
+
+                        <div class="popup-actions">
+                            <button class="btn cancel" @onclick="CancelEdit">
+                                <i class="fi fi-rr-cross"></i> Schließen
+                            </button>
+                            @if (DCRGPersonEdit == false)
+                            {
+                                <button class="btn add" @onclick="POSTDCRGPersonCheck">
+                                    <i class="fi fi-rr-add"></i> Hinzufügen
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn delete" @onclick="DELETEDCRGPersonCheck">
+                                    <i class="fi fi-rr-trash"></i> Löschen
+                                </button>
+                                <button class="btn save" @onclick="PUTDCRGPersonCheck">
+                                    <i class="fi fi-rr-pencil"></i> Speichern
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    }
+</body>
+
+@code {
+
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+        await TableStatusChange(newStatus);
+    }
+
+    private bool DCRGPersonEdit = false;
+
+    private void DCRGPersonEditChange(bool status)
+    {
+        DCRGPersonEdit = status;
+
+        if (DCRGPersonEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            Firstname = "";
+            Lastname = "";
+            Job = null;
+            Alive = null;
+            Note = null;
+        }
+    }
+
+    private string searchTerm = "";
+    private List<DCRGOptions.DCRGPersonCheck> filteredDCRGPersoncheck = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredDCRGPersoncheck = personcheck?.ToList() ?? new();
+        }
+        else
+        {
+            filteredDCRGPersoncheck = personcheck?
+                .Where(a => a.firstname != null &&
+                            a.firstname.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+    private string TableStatus = "a"; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(string status)
+    {
+        TableStatus = status;
+    }
+
+    public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+    }
+
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private int StartTimersTime = 5000;
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+
+        if (firstRender && !initialized)
+        {
+            initialized = true;
+            _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+        }
+        //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+        HttpClient client = new HttpClient();
+
+        while (true)
+        {
+            try
+            {
+                var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+                apiAvailable = response.IsSuccessStatusCode;
+
+                if (apiAvailable)
+                {
+                    IsLoading = false;
+                    await ReloadAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    TEST = "API nicht erreichbar.";
+                    IsLoading = true;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception ex)
+            {
+                TEST = $"Fehler: {ex.Message}";
+                apiAvailable = false;
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+            await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+        }
+    }
+
+    public string TEST = "";
+
+    private List<string> options = new List<string> { "", "a", "d", "u"};
+    private string selectedOption;
+    private string newOption;
+
+    private void AddOption()
+    {
+        if (!string.IsNullOrWhiteSpace(newOption) && !options.Contains(newOption))
+        {
+            options.Add(newOption);
+            selectedOption = newOption;
+            newOption = string.Empty;
+        }
+    }
+
+    public class DCRGPersonCheckInhalt
+    {
+        public int? pId { get; set; }
+        public string? firstname { get; set; }
+        public string? lastname { get; set; }
+        public string? job { get; set; }
+        public string? alive { get; set; }
+        public string? note { get; set; }
+    }
+
+    private int? PID = 1;
+    private int? PID2 = 1;
+    private string? Firstname;
+    private string? Lastname;
+    private string? Job;
+    private string? Alive;
+    private string? Note;
+
+    private int? lastNumber;
+    private List<DCRGOptions.DCRGPersonCheck> personcheck;
+    DCRGPersonCheckInhalt? selectedDCRGPerson;
+
+    private string currentSortColumn;
+    private bool sortAscending = true;
+
+    private bool isEditing = false;
+
+    async Task CancelEdit()
+    {
+        selectedDCRGPerson = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        _ = GetDCRGPersonCheckById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectDCRGPerson(DCRGPersonCheckInhalt dcrgp)
+    {
+        selectedDCRGPerson = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == dcrgp.pId) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedDCRGPerson = new DCRGPersonCheckInhalt
+        {
+            pId = dcrgp.pId,
+            firstname = dcrgp.firstname,
+            lastname = dcrgp.lastname,
+            job = dcrgp.job,
+            alive = dcrgp.alive,
+            note = dcrgp.note
+        };
+
+        selectedId = selectedDCRGPerson.pId;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " + dcrgp.pId + " ausgewählt! ";
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (personcheck != null)
+        {
+            personcheck = sortAscending
+                ? personcheck.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : personcheck.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+    //private string jobSearch { get; set; } = "";
+    private List<string> AllJobs = new List<string>();
+
+
+    private int? AnzahlDCRGPersonA;
+    private int? AnzahlDCRGPersonD;
+    private int? AnzahlDCRGPersonU;
+
+    private async Task ReloadAsync()
+    {
+        personcheck = await DcrgService.HoleAlleDCRGPerson();
+        AnzahlDCRGPersonA = personcheck.Count(a => a.alive == "a");
+        AnzahlDCRGPersonD = personcheck.Count(a => a.alive == "d");
+        AnzahlDCRGPersonU = personcheck.Count(a => a.alive == "u");
+
+        AllJobs = personcheck?
+            .Where(p => !string.IsNullOrWhiteSpace(p.job))
+            .Select(p => p.job)
+            .Distinct()
+            .OrderBy(j => j)
+            .ToList()
+            ?? new List<string>();
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.DCRGPersonURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var dcrgp in personcheck)
+                {
+                    lastNumber = dcrgp.pId;
+                    PID2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.DCRGPersonURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+
+    private async Task<string> GetDCRGPersonCheckById(int? IDNumberEingegeben)
+    {
+        var DCRGPerson = await DcrgService.HoleDCRGPersonById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+
+        if (DCRGPerson == null)
+        {
+            return "Dieser Wert ist leider nicht vorhanden";
+        }
+        else
+        {
+            PID = DCRGPerson.pId;
+            Firstname = DCRGPerson.firstname;
+            Lastname = DCRGPerson.lastname;
+            Job = DCRGPerson.job;
+            Alive = DCRGPerson.alive;
+            Note = DCRGPerson.note;
+
+            DCRGPersonEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            selectedId = PID; // Zeile markieren
+
+            return $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        }
+    }
+
+    public async Task GETDCRGPersonCheck()
+    {
+        string GetAusgabe = await GetDCRGPersonCheckById(PID);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+    public async Task POSTDCRGPersonCheck()
+    {
+        string PostAnimeCheck = await DcrgService.PostDCRGPerson(PID2, Firstname, Lastname, Job, Alive, Note);
+        TEST = PostAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        PID = null;
+        Firstname = "";
+        Lastname = "";
+        Job = "";
+        Alive = "";
+        Note = null;
+    }
+
+    public async Task PUTDCRGPersonCheck()
+    {
+        string PutAnimeCheck = await DcrgService.PutDCRGPerson(PID, Firstname, Lastname, Job, Alive, Note);
+        TEST = PutAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedDCRGPerson = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+    public async Task DELETEDCRGPersonCheck()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        string DeleteAnimeCheck = await DcrgService.DeleteDCRGPerson(PID);
+        TEST = DeleteAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedDCRGPerson = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        PID = null;
+        Firstname = "";
+        Lastname = "";
+        Job = "";
+        Alive = "";
+        Note = null;
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

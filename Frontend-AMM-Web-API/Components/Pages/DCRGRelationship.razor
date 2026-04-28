@@ -1,0 +1,770 @@
+﻿@page "/dcrgrelationship"
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using Frontend_AMM_Web_API.Models
+@inject IJSRuntime JSRuntime
+@inject APIStatusService ApiStatusService
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+@inject DCRGOptions DcrgService
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+<script src="js/dcrgGraph.js"></script>
+
+<body>
+    <!--<h3>Status: @ApiStatusService.Status</h3>-->
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <header>DETECTIVE CONAN RELATIONSHIP LIST</header>
+
+        <section>
+            <div id="messageBox" class="message">@TEST</div>
+
+            <!-- Suchfeld -->
+            <div class="SearchBox">
+                <input type="text" placeholder="Suche nach Name..."
+                       @bind="searchTerm"
+                       @bind:event="oninput"
+                       class="SearchBoxInput" />
+
+                <button @onclick="ReloadLocal" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-search"></i></button>
+
+                <select class="MangaDatenBearbeitungButtons Center"
+                        disabled="@(!IsDataReady)"
+                        @onchange="OnStatusChanged">
+
+                    @if (IsDataReady)
+                    {
+                        @foreach (var kvp in StatusCounts)
+                        {
+                            <option value="@kvp.Key" selected="@(TableStatus == kvp.Key)">
+                                @GetStatusText(kvp.Key) [@kvp.Value]
+                            </option>
+                        }
+                    }
+                </select>
+
+                <button @onclick="ReloadAsync" class="MangaDatenBearbeitungButtons Center"><i class="fi fi-rr-refresh"></i></button>
+
+                <button @onclick='() => DCRGRelationshipEditChange(false)' class="MangaDatenAddButton Center"><i class="fi fi-rr-add"></i></button>
+
+            </div>
+
+            <!--<article class="AnzeigeDaten" style="height: @TableHeight;">-->
+            <article class="AnzeigeDaten">
+                <table class="TableInhalt">
+                    <thead>
+                        <tr>
+                            <th @onclick="() => SortTable(nameof(DCRGRelationshipCheckInhalt.rId))" class="TableWidth10 MobileNonInfo Center">ID</th>
+                            <th @onclick="() => SortTable(nameof(DCRGRelationshipCheckInhalt.personAId))" class="TableWidth30 MobileInfo Center">Person A</th>
+                            <th @onclick="() => SortTable(nameof(DCRGRelationshipCheckInhalt.personBId))" class="TableWidth30 MobileInfo Center">Person B</th>
+                            <th @onclick="() => SortTable(nameof(DCRGRelationshipCheckInhalt.type))" class="TableWidth30 MobileInfo Center">Beziehungsstatus</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (relationshipcheck == null)
+                        {
+                            <tr><td colspan="7">Lade Daten...</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var a in filteredDCRGRelationshipcheck.Where(a => a.type == TableStatus))
+                            {
+                                    var personAName = AllPersons.FirstOrDefault(p => p.pId == a.personAId)?.firstname + " " + AllPersons.FirstOrDefault(p => p.pId == a.personAId)?.lastname;
+                                    var personBName = AllPersons.FirstOrDefault(p => p.pId == a.personBId)?.firstname + " " + AllPersons.FirstOrDefault(p => p.pId == a.personBId)?.lastname;
+                                
+                                <tr @onclick="() => SelectRow(a.rId)" style="cursor: pointer;" class="@GetRowClass(a.rId)">
+                                    <td class="TableWidth10 MobileNonInfo Right">@a.rId</td>
+                                    <td class="TableWidth30 MobileInfo Left">@personAName</td>
+                                    <td class="TableWidth30 MobileInfo Left">@personBName</td>
+                                    <td class="TableWidth30 MobileInfo Left">@a.type</td>
+                                </tr>
+
+                                bool isEditing = selectedDCRGRelationship?.rId == a.rId;
+                            }
+                        }
+                    </tbody>
+                </table>
+            </article>
+
+            @if (isExpandedEdit || isExpandedAdd)
+            {
+                <div class="popup-overlay" @onclick="CancelEdit">
+                    <!--<aside class="popup-content" @onclick:stopPropagation="true" style="height: @InputHeight;">-->
+                    <div class="popup-card" @onclick:stopPropagation="true">
+                        <h2>@(DCRGRelationshipEdit == false ? "DC-Relationship hinzufügen" : "DC-Relationship bearbeiten")</h2>
+
+                        <div class="form-group">
+                            <label>ID</label>
+                            @if (DCRGRelationshipEdit == false)
+                            {
+                                <input type="number" @bind="RID2" readonly />
+                            }
+                            else
+                            {
+                                <input type="number" @bind="RID" readonly />
+                            }
+                        </div>
+
+                        <!--<div class="form-group">
+                                <label>Person A</label>
+                                <input type="text" @bind="personSearchA" placeholder="Person suchen..." />
+
+                                <select class="MangaDatenBearbeitungButtons Center"
+                                        @onchange="OnPersonASelected">
+                                    <option value="">-- Person auswählen --</option>
+                                    @foreach (var p in AllPersons
+                                                            .Where(p => $"{p.firstname} {p.lastname}"
+                                                            .Contains(personSearchA, StringComparison.OrdinalIgnoreCase)))
+                                    {
+                                        <option value="@p.pId">@p.firstname @p.lastname</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label>Person B</label>
+                                <-- Suchfeld ->
+                            <input type="text" @bind="personSearchB" placeholder="Person suchen..." />
+
+                            <-- Auswahlfeld ->
+                            <select class="MangaDatenBearbeitungButtons Center"
+                                    @onchange="OnPersonBSelected">
+                                <option value="">-- Person auswählen --</option>
+                                @foreach (var p in AllPersons
+                                                    .Where(p => $"{p.firstname} {p.lastname}"
+                                                    .Contains(personSearchB, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    <option value="@p.pId">@p.firstname @p.lastname</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Beziehungsstatus</label>
+                            <input type="text" @bind="Beziehungsstatus" placeholder="Neuer Beziehungsstatus eintragen" />
+                            <select class="MangaDatenBearbeitungButtons Center"
+                                    disabled="@(!IsDataReady)"
+                                    @bind="Beziehungsstatus">
+                                @if (IsDataReady)
+                                {
+                                        @foreach (var kvp in StatusCounts)
+                                        {
+                                                <option value="@kvp.Key" selected="@(TableStatus == kvp.Key)">
+                                                    @GetStatusText(kvp.Key)
+                                                </option>
+                                        }
+                                }
+                            </select>
+                        </div>-->
+
+                        <div class="form-group">
+                            <label>Person A</label>
+                            <input @bind="PersonA" placeholder="Person A suchen..." list="personListA" />
+                            <datalist id="personListA">
+                                @foreach (var p in AllPersons)
+                                {
+                                    <option value="@p.pId">@p.firstname @p.lastname</option>
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Person B</label>
+                            <input @bind="PersonB" placeholder="Person B suchen..." list="personListB" />
+                            <datalist id="personListB">
+                                @foreach (var p in AllPersons)
+                                {
+                                    <option value="@p.pId">@p.firstname @p.lastname</option>
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Beziehungsstatus</label>
+                            <input @bind="Beziehungsstatus" placeholder="Beziehungsstatus suchen..." list="beziehungList" />
+                            <datalist id="beziehungList" disabled="@(!IsDataReady)">
+                            @if (IsDataReady)
+                                {
+                                    @foreach (var kvp in StatusCounts)
+                                    {
+                                        <option value="@kvp.Key" selected="@(TableStatus == kvp.Key)">
+                                            @GetStatusText(kvp.Key)
+                                        </option>
+                                    }
+                                }
+                            </datalist>
+                        </div>
+
+
+                        <div class="popup-actions">
+                            <button class="btn cancel" @onclick="CancelEdit">
+                                <i class="fi fi-rr-cross"></i> Schließen
+                            </button>
+                            @if (DCRGRelationshipEdit == false)
+                            {
+                                <button class="btn add" @onclick="POSTDCRGRelationshipCheck">
+                                    <i class="fi fi-rr-add"></i> Hinzufügen
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn delete" @onclick="DELETEDCRGRelationshipCheck">
+                                    <i class="fi fi-rr-trash"></i> Löschen
+                                </button>
+                                <button class="btn save" @onclick="PUTDCRGRelationshipCheck">
+                                    <i class="fi fi-rr-pencil"></i> Speichern
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    }
+</body>
+
+@code {
+
+
+
+    private bool isExpandedEdit = false;
+    private bool isExpandedAdd = false;
+    //private string TableHeight => isExpandedEdit || isExpandedAdd ? "60%" : "90%";
+    //private string InputHeight => isExpandedEdit || isExpandedAdd ? "30%" : "0%";
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+        await TableStatusChange(newStatus);
+    }
+
+    private bool DCRGRelationshipEdit = false;
+
+    private void DCRGRelationshipEditChange(bool status)
+    {
+        DCRGRelationshipEdit = status;
+
+        if (DCRGRelationshipEdit == false)
+        {
+            isExpandedAdd = true;
+            isExpandedEdit = false;
+            PersonA = null;
+            PersonB = null;
+            Beziehungsstatus = "";
+        }
+    }
+
+    private string searchTerm = "";
+    private List<DCRGOptions.DCRGRelationshipCheck> filteredDCRGRelationshipcheck = new();
+
+    private string SearchTerm
+    {
+        get => searchTerm;
+        set
+        {
+            searchTerm = value ?? string.Empty;
+            // sofort lokal anwenden (async, damit UI sicher neu rendert)
+            _ = ReloadLocal();
+        }
+    }
+
+    string GetFullName(int? personId)
+    {
+        if (personId == null) return "";
+
+        var p = AllPersons.FirstOrDefault(x => x.pId == personId);
+        return p == null ? "" : $"{p.firstname} {p.lastname}";
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredDCRGRelationshipcheck = relationshipcheck?.ToList() ?? new();
+        }
+        else
+        {
+            var personLookup = AllPersons.ToDictionary(
+                p => p.pId,
+                p => $"{p.firstname} {p.lastname}"
+            );
+
+            filteredDCRGRelationshipcheck = relationshipcheck?
+                .Where(r =>
+                    (personLookup.TryGetValue(r.personAId ?? -1, out var aName)
+                        && aName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                 || (personLookup.TryGetValue(r.personBId ?? -1, out var bName)
+                        && bName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                )
+                .ToList() ?? new();
+
+        }
+    }
+
+    private string TableStatus = "Paar"; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(string status)
+    {
+        TableStatus = status;
+    }
+
+    public async Task ReloadLocal()
+    {
+
+        ApplyFilter();
+        //await InvokeAsync(StateHasChanged);
+
+        TEST = "ReloadLocal";
+    }
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+    private int TimersTime = 30000; //55000
+    private int StartTimersTime = 5000;
+    private string LoadError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+
+        if (firstRender && !initialized)
+        {
+            initialized = true;
+            _ = Task.Run(PollApiLoop); // Starte Polling im Hintergrund
+        }
+        //Fehlermeldung += "; Aus dem PollApiLoop";
+    }
+
+    private async Task PollApiLoop()
+    {
+        HttpClient client = new HttpClient();
+
+        while (true)
+        {
+            try
+            {
+                var response = await client.GetAsync($"{URLs.HealthCheckURL}");
+                apiAvailable = response.IsSuccessStatusCode;
+
+                if (apiAvailable)
+                {
+                    IsLoading = false;
+                    await ReloadAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    TEST = "API nicht erreichbar.";
+                    IsLoading = true;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (Exception ex)
+            {
+                TEST = $"Fehler: {ex.Message}";
+                apiAvailable = false;
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+            await Task.Delay(TimersTime); // z.B. alle 10 Sekunden prüfen
+        }
+    }
+
+    public string TEST = "";
+
+    private List<string> options = new List<string> { "", "a", "d", "u"};
+    private string selectedOption;
+    private string newOption;
+
+    private void AddOption()
+    {
+        if (!string.IsNullOrWhiteSpace(newOption) && !options.Contains(newOption))
+        {
+            options.Add(newOption);
+            selectedOption = newOption;
+            newOption = string.Empty;
+        }
+    }
+
+    public class DCRGRelationshipCheckInhalt
+    {
+        public int? rId { get; set; }
+        public int? personAId { get; set; }
+        public int? personBId { get; set; }
+        public string? type { get; set; }
+    }
+
+    private int? RID = 1;
+    private int? RID2 = 1;
+    private int? PersonA { get; set; }
+
+    private int? PersonB { get; set; }
+    private string? Beziehungsstatus;
+
+    private int? lastNumber;
+    private List<DCRGOptions.DCRGRelationshipCheck> relationshipcheck;
+    DCRGRelationshipCheckInhalt? selectedDCRGRelationship;
+
+    private string currentSortColumn;
+    private bool sortAscending = true;
+
+    private bool isEditing = false;
+
+    async Task CancelEdit()
+    {
+        selectedDCRGRelationship = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await Task.Delay(500);
+
+        TEST = "Bearbeitung abgebrochen.";
+
+        StateHasChanged();  // UI neu rendern
+        await OnInitializedAsync();  // Neu laden der Daten
+    }
+
+    private int? selectedId; // Speichert die ID der ausgewählten Zeile
+
+    private void SelectRow(int? id)
+    {
+        selectedId = id;
+        // falls du noch Details laden willst:
+        _ = GetDCRGRelationshipCheckById(id);
+    }
+
+    private string GetRowClass(int? Id)
+    {
+        // Rückgabe der CSS-Klasse für die aktuelle Zeile
+        return selectedId == Id ? "AusgewaehlteReihe" : "";
+    }
+
+    void SelectDCRGRelationship(DCRGRelationshipCheckInhalt dcrgr)
+    {
+        selectedDCRGRelationship = null;  // Zurücksetzen des ausgewählten Anime
+        selectedId = null;     // Zurücksetzen der ausgewählten ID
+        isEditing = false;    // Deaktivieren des Bearbeitungsmodus
+
+        if (selectedId == dcrgr.rId) // Wenn die Zeile bereits im Bearbeitungsmodus ist
+        {
+            return;  // Verhindern, dass die Bearbeitung erneut gestartet wird
+        }
+
+        // Setze die Werte für den ausgewählten Anime
+        selectedDCRGRelationship = new DCRGRelationshipCheckInhalt
+        {
+            rId = dcrgr.rId,
+            personAId = dcrgr.personAId,
+            personBId = dcrgr.personBId,
+            type = dcrgr.type
+        };
+
+        selectedId = selectedDCRGRelationship.rId;  // Setze die ID der ausgewählten Zeile
+        isEditing = true;  // Aktivieren des Bearbeitungsmodus
+        TEST = "ID " + dcrgr.rId + " ausgewählt! ";
+    }
+
+    void SortTable(string columnName)
+    {
+        if (currentSortColumn == columnName)
+        {
+            sortAscending = !sortAscending;
+        }
+        else
+        {
+            currentSortColumn = columnName;
+            sortAscending = true;
+        }
+
+        if (relationshipcheck != null)
+        {
+            relationshipcheck = sortAscending
+                ? relationshipcheck.OrderBy(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList()
+                : relationshipcheck.OrderByDescending(x => x.GetType().GetProperty(columnName).GetValue(x)).ToList();
+        }
+    }
+
+
+    Dictionary<string, int> StatusCounts = new();
+    bool IsDataReady = false;
+
+    string GetStatusText(string key)
+    {
+        return key switch
+        {
+            "a" => "ALIVE",
+            "d" => "DEAD",
+            "u" => "UNKNOWN",
+            _ => key
+        };
+    }
+
+    // 🔍 Für die Personensuche im Dropdown
+    private string personSearchA { get; set; } = "";
+    private string personSearchB { get; set; } = "";
+
+    private void OnPersonASelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int selectedId))
+        {
+            PersonA = selectedId;
+
+            // Optional: den Namen ins Textfeld setzen
+            var p = AllPersons.FirstOrDefault(x => x.pId == selectedId);
+            if (p != null)
+            {
+                personSearchA = $"{p.firstname} {p.lastname}";
+            }
+        }
+    }
+
+    private void OnPersonBSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int selectedId))
+        {
+            PersonB = selectedId;
+
+            // Optional: den Namen ins Textfeld setzen
+            var p = AllPersons.FirstOrDefault(x => x.pId == selectedId);
+            if (p != null)
+            {
+                personSearchB = $"{p.firstname} {p.lastname}";
+            }
+        }
+    }
+
+
+    // 🆕 Für das Feld "Neuer Beziehungsstatus"
+    private string CustomStatus = "";
+
+
+    List<DCRGOptions.DCRGPersonCheck> AllPersons = new();
+
+    bool PersonsLoaded = false;
+
+    private async Task ReloadAsync()
+    {
+
+        relationshipcheck = await DcrgService.HoleAlleDCRGRelationship();
+
+
+        StatusCounts = relationshipcheck
+            .GroupBy(p => p.type)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        AllPersons = await DcrgService.HoleAlleDCRGPerson();
+
+
+        PersonsLoaded = true;
+        IsDataReady = true;
+
+        // Statuszählung nur, wenn Daten vorhanden
+        if (relationshipcheck != null)
+        {
+            StatusCounts = relationshipcheck
+                .GroupBy(p => p.type)
+                .ToDictionary(g => g.Key, g => g.Count());
+
+            foreach (var dcrgr in relationshipcheck)
+            {
+                lastNumber = dcrgr.rId;
+                RID2 = lastNumber + 1;
+            }
+        }
+        else
+        {
+            StatusCounts = new Dictionary<string, int>();
+        }
+
+        ApplyFilter(); // Filter anwenden
+        //BuildMap();    // Map bauen (funktioniert auch, wenn relationshipcheck null)
+
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            //var token = await SecureStorage.GetAsync("authToken");
+            //client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.DCRGRelationshipURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                    //await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+                foreach (var dcrgr in relationshipcheck)
+                {
+                    lastNumber = dcrgr.rId;
+                    RID2 = lastNumber + 1;
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.DCRGRelationshipURL + "; " + GetResponse.StatusCode;
+                //await JS.InvokeVoidAsync("OKMeldung");
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+            //await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        ApplyFilter(); // nach Laden direkt filtern
+
+        //await LadeNamen();
+    }
+
+
+    private async Task<string> GetDCRGRelationshipCheckById(int? IDNumberEingegeben)
+    {
+        var DCRGRelationship = await DcrgService.HoleDCRGRelationshipById(IDNumberEingegeben);
+        TEST = $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+
+        if (DCRGRelationship == null)
+        {
+            return "Dieser Wert ist leider nicht vorhanden";
+        }
+        else
+        {
+            RID = DCRGRelationship.rId;
+            PersonA = DCRGRelationship.personAId;
+            PersonB = DCRGRelationship.personBId;
+
+            // IDs in Namen umwandeln für die Suchfelder
+            personSearchA = AllPersons.FirstOrDefault(p => p.pId == PersonA)?.firstname + " " +
+                            AllPersons.FirstOrDefault(p => p.pId == PersonA)?.lastname;
+
+            personSearchB = AllPersons.FirstOrDefault(p => p.pId == PersonB)?.firstname + " " +
+                            AllPersons.FirstOrDefault(p => p.pId == PersonB)?.lastname;
+
+            Beziehungsstatus = DCRGRelationship.type;
+
+            DCRGRelationshipEdit = true;
+
+            isExpandedEdit = true;
+            isExpandedAdd = false;
+
+            selectedId = RID; // Zeile markieren
+
+            return $"Der Datensatz mit der ID {IDNumberEingegeben} wird angezeigt!";
+        }
+    }
+
+    public async Task GETDCRGRelationshipCheck()
+    {
+        string GetAusgabe = await GetDCRGRelationshipCheckById(RID);
+        TEST = GetAusgabe;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+
+    public async Task POSTDCRGRelationshipCheck()
+    {
+        string statusToUse = string.IsNullOrWhiteSpace(CustomStatus)
+            ? Beziehungsstatus
+            : CustomStatus;
+
+        string PostAnimeCheck = await DcrgService.PostDCRGRelationship(RID2, PersonA, PersonB, statusToUse);
+
+        TEST = PostAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        RID = null;
+        PersonA = null;
+        PersonB = null;
+        personSearchA = null;
+        personSearchB = null;
+        Beziehungsstatus = "";
+    }
+
+    public async Task PUTDCRGRelationshipCheck()
+    {
+        string statusToUse = string.IsNullOrWhiteSpace(CustomStatus)
+            ? Beziehungsstatus
+            : CustomStatus;
+
+        string PutAnimeCheck = await DcrgService.PutDCRGRelationship(RID, PersonA, PersonB, statusToUse);
+
+        TEST = PutAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedDCRGRelationship = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+    }
+
+    public async Task DELETEDCRGRelationshipCheck()
+    {
+        bool confirmDelete = await JS.InvokeAsync<bool>("confirm", "Möchtest du diesen Datensatz wirklich löschen?");
+
+        if (!confirmDelete)
+        {
+            // Benutzer hat "Abbrechen" geklickt
+            return;
+        }
+
+        string DeleteAnimeCheck = await DcrgService.DeleteDCRGRelationship(RID);
+        TEST = DeleteAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        // Bearbeitungsmodus verlassen
+        selectedDCRGRelationship = null;
+        selectedId = null;
+        isEditing = false;
+        isExpandedEdit = false;
+        isExpandedAdd = false;
+        await ReloadAsync();
+        RID = null;
+        PersonA = null;
+        PersonB = null;
+        personSearchA = null;
+        personSearchB = null;
+        Beziehungsstatus = "";
+    }
+
+    public async Task Reload()
+    {
+        await ReloadAsync();
+    }
+}

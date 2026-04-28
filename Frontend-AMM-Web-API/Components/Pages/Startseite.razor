@@ -1,0 +1,2407 @@
+﻿@page "/Startseite"
+@using Frontend_AMM_Web_API.Models
+@inject HttpClient Http
+@inject IJSRuntime JS //Schnittstelle zwischen c# und js
+@inject NavigationManager Navigation
+@inject APIStatusService ApiStatusService
+@inject DCRGOptions DcrgService
+@using System.Text.RegularExpressions;
+@using System.Text.Json;
+@using System.Diagnostics;
+@using System.Text;
+@using System.Net;
+
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/styleMobile.css" />
+<link rel="stylesheet" media="(min-width:1000px)" href="css/style/style.css" />
+<link rel="stylesheet" media="(min-width:0px)" href="css/style/Frontend_AMM_Web_API.styles.css" />
+<script src="js/chartFunctions.js"></script>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<script src="js/dcrgGraph.js"></script>
+<script>
+    window.copyToClipboard = (text) => {
+        navigator.clipboard.writeText(text)
+            .then(() => console.log("Kopiert:", text))
+            .catch(err => console.error("Fehler:", err));
+    };
+</script>
+
+<div id="messageBox" class="message">@TEST</div>
+
+<!--<h3>Status: @ApiStatusService.Status</h3>-->
+<div class="DivGui">
+    @if (!string.IsNullOrEmpty(LoadError))
+    {
+        <div class="alert alert-danger">
+            <strong>Ladefehler:</strong> @LoadError
+        </div>
+    }
+    else if (IsLoading == true || apiStatus == false)
+    {
+        <div class="d-flex justify-content-center align-items-center" style="height:80vh;">
+            <div class="spinner-border" role="status" aria-label="Lädt…">
+                <span class="visually-hidden">Lädt…</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="test-run-layout">
+            <!-- Linke Spalte: Console Output -->
+                <!--<div class="console-output2">
+                    @if (consoleLogs != null && consoleLogs.Any())
+                    {
+                        @foreach (var log in consoleLogs)
+                        {
+                            <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                        }
+                    }
+                    else if (TestRunRun == true)
+                    {
+
+                        <div class="spinner-container">
+                            <div class="spinner-circle"></div>
+                            <span class="spinner-text">@testrunsecond s</span>
+                        </div>
+                    }
+                    <div>@TestRunId</div>
+                </div>-->
+
+                <!--<div class="console-output2">
+                    @if (playwrightstatusLogs != null && playwrightstatusLogs.Any())
+                    {
+                        @foreach (var log in playwrightstatusLogs)
+                        {
+                            <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                        }
+                    }
+                    else if (TestRunRun == true)
+                    {
+                        <div class="spinner-container">
+                            <div class="spinner-circle"></div>
+                            <span class="spinner-text">@testrunsecond s</span>
+                        </div>
+                        <div>TestRunId: @TestRunId</div>
+                    <div>Test ob alle sek pullt:</div>
+                       @foreach (var log in playwrightstatusLogs)
+                        {
+                            <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                        }
+                    }
+                </div>-->
+
+            <div class="console-output2">
+                @if (IsTestLocked)
+                {
+                    <div class="test-lock-info">
+                        ⚠️ Ein Test läuft gerade – bitte warten <!--@singleId @rangeFrom @rangeTo-->
+                    </div>
+                }
+
+                @if (TestRunRun == true)
+                {
+                    <!-- Spinner bleibt IMMER sichtbar während der Test läuft -->
+                    <div class="spinner-container">
+                        <div class="spinner-circle"></div>
+                        <span class="spinner-text">@testrunsecond s</span>
+                    </div>
+
+                    <div>TestRunId: @TestRunId</div>
+
+                    <!-- Logs IMMER anzeigen -->
+                    @if (playwrightstatusLogs != null && playwrightstatusLogs.Any())
+                    {
+                        <div id="logBox" class="log-box">
+                            @foreach (var log in playwrightstatusLogs)
+                            {
+                                <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div>⚠️ Noch keine Logs...</div>
+                    }
+                }
+                else
+                {
+                    <!-- Nur Logs anzeigen, wenn Test NICHT läuft -->
+                    <div id="logBox" class="log-box">
+                        @foreach (var log in playwrightstatusLogs)
+                        {
+                            <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Rechte Spalte: Buttons -->
+            <div class="button-column">
+                <button class="run-test-btn MobileNonInfo" @onclick="buttonOpenVSCode">VS Code</button>
+                <button class="run-test-btn" @onclick="GetAMMVSJSON" disabled="@IsTestLocked">Last Result</button>
+                <select class="run-test-btn" @bind="selectedTest" disabled="@IsTestLocked">
+                    <option value="All">ALLE TEST</option>
+                    <option value="MC">MANGA CHECK</option>
+                    <option value="MWC">MANWHA CHECK</option>
+                    <option value="AC">ANIME CHECK</option>
+                    <option value="Gallup">GALLUP</option>
+                </select>
+                @if (selectedTest == "MC" || selectedTest == "MWC" || selectedTest == "AC")
+                {
+                    <select class="run-test-btn" @bind="testMode">
+                        <option value="all">Alle</option>
+                        <option value="single">Nur eine ID</option>
+                        <option value="range">ID-Bereich</option>
+                    </select>
+
+                    <div class="testmodus-inputs" style="display: flex; gap: 8px; align-items: center; font-size: 0.8rem">
+                        @if (testMode == "single")
+                        {
+                            <input type="number"
+                                   class="run-test-btn"
+                                   placeholder="1 – @lastIDNumber"
+                                   @bind-value="singleId"
+                                   @bind-value:event="oninput"
+                                   min="1"
+                                   max="@lastIDNumber" />
+                        }
+                        else if (testMode == "range")
+                        {
+                            <input type="number"
+                                   class="run-test-btn"
+                                   placeholder="Von"
+                                   @bind-value="rangeFrom"
+                                   @bind-value:event="oninput"
+                                   min="1"
+                                   max="@lastIDNumber" />
+                            <span>-</span>
+                            <input type="number"
+                                   class="run-test-btn"
+                                   placeholder="Bis"
+                                   @bind-value="rangeTo"
+                                   @bind-value:event="oninput"
+                                   min="1"
+                                   max="@lastIDNumber" />
+                        }
+                    </div>
+                }
+                <button class="run-test-btn" @onclick="RunSelectedTest" disabled="@IsTestLocked">Test starten</button>
+                @if (AnzahlMangaRead > 0 || AnzahlManwhaRead > 0 || AnzahlAnimeWatchOpen > 0)
+                {
+                    <button class="MangaDatenBearbeitungButtons MobileNonInfo"
+                            @onclick="@(() => DownloadBookmarks("All"))">
+                        📑 LESEZEICHEN
+                    </button>
+                }
+            </div>
+        </div>
+
+        /*<div>
+            <button class="run-test-btn" @onclick="GetAMMVSJSON">Last Result</button>
+            <select class="run-test-btn" @bind="selectedTest">
+                <option value="All">Alle Test</option>
+                <option value="MC">Manga Check</option>
+                <option value="AC">Anime Check</option>
+                <option value="Gallup">Gallup</option>
+            </select>
+            <button class="run-test-btn" @onclick="RunSelectedTest">Test starten</button>
+
+            <button class="run-test-btn" @onclick="buttonOpenVSCode">VS Code öffnen</button>
+
+
+            <div class="console-output2">
+                @if (consoleLogs != null && consoleLogs.Any())
+                {
+                    @foreach (var log in consoleLogs)
+                    {
+                        <div class="@log.Type">@((MarkupString)AnsiConverter.ToHtml(log.Message))</div>
+                    }
+                }
+                else if (TestRunRun == true)
+                {
+                    <!--<div>@TestRun</div>-->
+                    <div class="spinner-container">
+                        <div class="spinner-circle">
+                        </div>
+                        <span class="spinner-text">@testrunsecond s</span>
+                    </div>
+                    <!--<div>Läuft seit <strong>@testrunsecond</strong> Sekunden...</div>-->
+                }
+            </div>
+            <!--Was ich mir jetzt überlegen kann:
+                1. Falls ich das mach überlegen design startseite überarbeiten oder APIChecker überarbeiten
+            -->
+        </div>*/
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="MangaRead">MANGA READ</h3>
+                <h4>Anzahl: @AnzahlMangaRead</h4>
+                @if(AnzahlMangaRead > 0)
+                {
+                    <button class="MangaDatenBearbeitungButtons MobileNonInfo"
+                             @onclick="@(() => DownloadBookmarks("Manga"))">
+                        📑 Manga Read Lesezeichen
+                    </button>
+                }
+                <div class="OverflowAuto">
+                    <table>
+                        <thead></thead>
+                        <tfoot></tfoot>
+                        <tbody>
+                            @foreach (var manga in mangaread)
+                            {
+                                <tr>
+                                    <td @onclick="@(() => CopyToClipboard("https://weebcentral.com/chapters/" + manga.mangaUrl, Shorten(manga.mangaName) + " (Chapter " + manga.mangaChapterNumber + "." + manga.mangaChapterUnderNumber + ")"))" class="TableWidth50 Left">@manga.mangaName</td>
+                                    <td @onclick="@(() => CopyToClipboard("https://weebcentral.com/chapters/" + manga.mangaUrl, Shorten(manga.mangaName) + " (Chapter " + manga.mangaChapterNumber + "." + manga.mangaChapterUnderNumber + ")"))" class="TableWidth30 Right">Chapter @manga.mangaChapterNumber.@manga.mangaChapterUnderNumber</td>
+                                    <td class="TableWidth20 Right">
+                                        <button @onclick="@(() => MangaReadDone(manga))" class="MangaDatenBearbeitungButtons Center">
+                                            <i class="fi fi-rr-check"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="ManwhaRead">MANWHA READ</h3>
+                <h4>Anzahl: @AnzahlManwhaRead</h4>
+                @if(AnzahlManwhaRead > 0)
+                {
+                    <button class="MangaDatenBearbeitungButtons MobileNonInfo"
+                             @onclick="@(() => DownloadBookmarks("Manwha"))">
+                        📑 Manwha Read Lesezeichen
+                    </button>
+                }
+                <div class="OverflowAuto">
+                    <table>
+                        <thead></thead>
+                        <tfoot></tfoot>
+                        <tbody>
+                            @foreach (var manwha in manwharead)
+                            {
+                                <tr>
+                                    <td @onclick="@(() => CopyToClipboard(manwha.manwhaUrl, Shorten(manwha.manwhaName)))" class="TableWidth80 Left">@manwha.manwhaName</td>
+                                    <td class="TableWidth20 Right">
+                                        <button @onclick="@(() => ManwhaReadDone(manwha))" class="MangaDatenBearbeitungButtons Center">
+                                            <i class="fi fi-rr-check"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="AnimeWatch">ANIME WATCH</h3>
+                <h4>Anzahl: @AnzahlAnimeWatch</h4>
+                @if (AnzahlAnimeWatchOpen > 0)
+                {
+                    <button class="MangaDatenBearbeitungButtons MobileNonInfo"
+                            @onclick="@(() => DownloadBookmarks("Anime"))">
+                        📑 Anime Open Lesezeichen
+                    </button>
+                }
+                <div class="OverflowAuto">
+                    <h5>Noch Offen [@AnzahlAnimeWatchOpen]</h5>
+                    <table>
+                        <thead></thead>
+                        <tfoot></tfoot>
+                        <tbody>
+                            @foreach (var animewatch in animewatch)
+                            {
+                                if (animewatch.animeAngeschaut == false)
+                                {
+                                    <tr>
+
+                                        <td class="TableWidth80 Left"
+                                            @onclick="@(() => CopyAnimeUrl(animewatch.animeUrl))">
+                                            @GetAnimeDisplayFromUrl(animewatch.animeName)
+                                        </td>
+
+                                        <td class="TableWidth20 Right">
+                                            <!--<button @onclick="@(() => CopyToClipboard(animewatch.animeUrl))" class="MangaDatenBearbeitungButtons Center">
+                                                <i class="fi fi-rr-copy-alt"></i>
+                                            </button>-->
+                                            <button @onclick="@(() => AnimeWatchOpenToDone(animewatch))" class="MangaDatenBearbeitungButtons Center">
+                                                <i class="fi fi-rr-check"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                    <h5>Angeschaut [@AnzahlAnimeWatchDone]</h5>
+                    <table>
+                        <thead></thead>
+                        <tfoot></tfoot>
+                        <tbody>
+                            @foreach (var animewatch in animewatch)
+                            {
+                                if (animewatch.animeAngeschaut == true)
+                                {
+                                    <tr>
+                                        <td class="TableWidth80 Left">@GetAnimeDisplayFromUrl(animewatch.animeName)</td>
+                                        <td class="TableWidth20 Right">
+                                            <button @onclick="@(() => AnimeWatchDoneToDelete(animewatch))" class="MangaDatenBearbeitungButtons Center">
+                                                <i class="fi fi-rr-trash"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="MangaList">MANGA LIST</h3>
+                <canvas id="MangaCheckChart"></canvas>
+            </div>
+        </div>
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="ManwhaList">MANWHA LIST</h3>
+                <canvas id="ManwhaCheckChart"></canvas>
+            </div>
+        </div>
+
+        <div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="AnimeList">ANIME LIST</h3>
+                <div class="OverflowAuto">
+                    <h4>Anzahl: @AnzahlAnimeCheck</h4>
+                    <table>
+                        <thead></thead>
+                        <tfoot></tfoot>
+                        <tbody>
+                            @foreach (var animecheck in animecheck)
+                            {
+                                if (animecheck.animeArt == "Film")
+                                {
+                                    <tr>
+                                        <td class="TableWidth50 Left">@animecheck.animeName</td>
+                                        <td class="TableWidth50 Right">@animecheck.animeArt @animecheck.animeFolge</td>
+                                    </tr>
+                                }
+                                else if (animecheck.animeArt == "Episode")
+                                {
+                                    <tr>
+                                        <td class="TableWidth50 Left">@animecheck.animeName</td>
+                                        <td class="TableWidth50 Right">Staffel @animecheck.animeStaffel @animecheck.animeArt @animecheck.animeFolge</td>
+                                    </tr>
+                                }
+                                else if (animecheck.animeArt == "Miracul")
+                                {
+                                    <tr>
+                                        <td class="TableWidth50 Left">@animecheck.animeName (Miraculous)</td>
+                                        <td class="TableWidth50 Right">Staffel @animecheck.animeStaffel Folge @animecheck.animeFolge</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!--<div class="DivAnzeigeInfo">
+            <div class="CanvasObjekte">
+                <h3 class="CanvasHeader" @onclick="ToDos">TO DOS</h3>
+                <canvas id="ToDosChart"></canvas>
+            </div>
+        </div>-->
+
+
+    <!-- ========================= -->
+    <!-- DCRG START – GANZ UNTEN -->
+    <!-- ========================= -->
+
+    <section class="dcrg-section">
+        <div class="dcrg-header">
+            <h2>🕵️‍♂️ Detective Conan Relationship Graph</h2>
+            <div class="line-with-text">
+                <div class="dcrg-stats">
+                    <span @onclick="DCRGPerson">👤 @AnzahlDCRGPersons Personen</span>
+                    <span @onclick="DCRGRelationship">🔗 @AnzahlDCRGRelationships Beziehungen</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legenden -->
+            <div class="dcrg-legends dcrg-details">
+            <div>
+                <h4>🔗 Beziehungen</h4>
+                <div class="chip-container">
+                    @foreach (var t in StatusCounts)
+                    {
+                        <span class="relation-badge @RelationClass(t.Key) line-with-text">
+                            @t.Key
+                        </span>
+                    }
+                </div>
+            </div>
+            <div>
+                <h4>🎓 Fachgebiete</h4>
+                <div class="chip-container">
+                    @foreach (var j in JobCounts)
+                    {
+                        <span class="person-chip"
+                                  style="background-color: @GetJobColor(j.Key)">
+                            @j.Key (@j.Value)
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Layout -->
+        <div class="dcrg-layout">
+            <div id="dcrgNetwork" class="dcrg-graph"></div>
+
+            <div id="dcrgNetworkDetails" class="dcrg-details">
+                @if (SelectedPerson != null)
+                {
+                    <div class="person-card">
+                        <div class="person-header">
+                            <h2>
+                                @if(SelectedPerson.alive == "a") {
+                                    <span>👤</span>
+                                } else if (SelectedPerson.alive == "d") {
+                                    <span>💀</span>
+                                } else {
+                                    <span>❓</span>
+                                }
+                                @SelectedPerson.firstname @SelectedPerson.lastname
+                            </h2>
+
+                            <span class="person-chip"
+                                    style="background-color: @GetJobColor(SelectedPerson.job)">
+                                @SelectedPerson.job
+                            </span>
+                        </div>
+
+                        <!--<p>
+                            SelectedPerson: @SelectedPerson?.firstname @SelectedPerson?.lastname<br />
+                            Beziehungen: @SelectedRelationships.Count<br />
+                            Personen: @FirstDegreePersons.Count
+                        </p>-->
+
+                       
+
+                        <div class="person-section">
+                            <h4 @onclick="ToggleSort"
+                                style="cursor:pointer">
+                                Direkte Beziehungen
+                                <span style="font-size:0.5em">
+                                        @(IsSortedByJob ? " (nach Job sortiert)" : "(nach ID sortiert)")
+                                </span>
+                            </h4>                        
+                            <div class="chip-container">
+                                @foreach (var p in DisplayPersons)
+                                {
+                                    var r = SelectedRelationships.FirstOrDefault(rs =>
+                                        (rs.personAId == SelectedPerson.pId && rs.personBId == p.pId) ||
+                                        (rs.personBId == SelectedPerson.pId && rs.personAId == p.pId));
+
+                                    <span class="person-chip @(p == SelectedPerson ? "selected" : "")"
+                                            style="background-color:@GetJobColor(p.job); cursor:pointer"
+                                            @onclick="() => SelectPerson(p)">
+                                            @if (p.alive == "a")
+                                            {
+                                                <span>👤</span>
+                                            }
+                                            else if (p.alive == "d")
+                                            {
+                                                <span>💀</span>
+                                            }
+                                            else
+                                            {
+                                                <span>❓</span>
+                                            }
+                                            @p.firstname @p.lastname
+
+                                        @if (r != null)
+                                        {
+                                            <span class="relation-badge @RelationClass(r.type) line-with-text">
+                                                @r.type
+                                            </span>
+                                        }
+                                    </span>
+                                }
+
+                            </div>
+                        </div>
+                        <!--<div class="person-section">
+                            <h4>Beziehungen</h4>
+                            <table class="relation-table">
+                                <thead>
+                                    <tr>
+                                        <th>Von → Zu</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var r in SelectedRelationships)
+                                    {
+                                        var a = dcrgpersons.First(p => p.pId == r.personAId);
+                                        var b = dcrgpersons.First(p => p.pId == r.personBId);
+
+                                        <tr>
+                                            <td>@a.firstname @a.lastname → @b.firstname @b.lastname</td>
+                                            <td>
+                                                <span class="relation-badge @r.type.ToLower()">
+                                                    @r.type
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>-->
+                    </div>
+                }
+                else
+                {
+                    <div class="empty-hint">
+                        👈 Wähle eine Person im Graphen
+                    </div>
+                }
+            </div>
+
+            <button class="btn btn-primary"
+                    @onclick="() => IsCreateRelationMode = true">
+                ➕ Beziehung erstellen
+            </button>
+
+            @if (RelationPersonA != null || RelationPersonB != null)
+            {
+                <div class="popup-overlay" @onclick="CancelRelation">
+                    <div class="popup-card" @onclick:stopPropagation="true">
+                        <h2>Beziehung hinzufügen</h2>
+
+                        <div class="form-group">
+                            <label>Person A</label>
+                            <input type="text" value="@dcrgpersons.First(p => p.pId == RelationPersonA).firstname @dcrgpersons.First(p => p.pId == RelationPersonA).lastname" />
+                        </div>
+                        <div class="form-group">
+                            <label>Person B</label>
+                            <input type="text" value="@dcrgpersons.First(p => p.pId == RelationPersonB).firstname @dcrgpersons.First(p => p.pId == RelationPersonB).lastname" />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Beziehungsstatus</label>
+                            <input @bind="SelectedRelationType" placeholder="Beziehungsstatus suchen..." list="beziehungList" />
+                            <datalist id="beziehungList" disabled="@(!IsDataReady)">
+                                @if (IsDataReady)
+                                {
+                                    @foreach (var kvp in StatusCounts)
+                                    {
+                                        <option value="@kvp.Key" selected="@(TableStatus == kvp.Key)">
+                                            @GetStatusText(kvp.Key)
+                                        </option>
+                                    }
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="popup-actions">
+                            <button class="btn cancel" @onclick="CancelRelation">
+                                <i class="fi fi-rr-cross"></i> Abbrechen
+                            </button>
+                            <button class="btn save" @onclick="SaveRelation">
+                                <i class="fi fi-rr-pencil"></i> Speichern
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+    }
+</div>
+
+@code {
+
+
+    private string GetAnimeDisplayFromUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return string.Empty;
+
+        // AniWorld
+        if (url.Contains("/anime/stream/"))
+        {
+            return url.Split("/anime/stream/")[1];
+        }
+
+        // Miraculous
+        if (url.Contains("miraculous.to"))
+        {
+            // /de/staffel-4/folge-1-wahrheit.html
+            var uri = new Uri(url);
+            return uri.AbsolutePath.TrimStart('/');
+        }
+
+        // Fallback
+        return url;
+    }
+
+    private void CopyAnimeUrl(string fullUrl)
+    {
+        var display = GetAnimeDisplayFromUrl(fullUrl);
+        CopyToClipboard(fullUrl, display);
+    }
+
+
+    private async Task DownloadBookmarks(string type)
+    {
+        var sb = new StringBuilder();
+        var now = DateTime.Now;
+
+        var folderTitle = $"{type.ToUpper()} READ ({now:yy.MM.dd})";
+
+        sb.AppendLine("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
+        sb.AppendLine("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">");
+        sb.AppendLine($"<TITLE>Bookmark {folderTitle}</TITLE>");
+        sb.AppendLine($"<H1>Bookmark {folderTitle}</H1>");
+        sb.AppendLine("<DL><p>");
+
+        var mangasToDelete = mangaread.ToList(); // 🔑 Snapshot
+        var manwhasToDelete = manwharead.ToList(); // 🔑 Snapshot
+        //var animeOpenToWatched = animewatch.ToList(); // 🔑 Snapshot
+        var animeOpenToWatched = animewatch.ToList().Where(a => a.animeAngeschaut == false); // 🔑 Snapshot
+
+        if (type == "All" || type == "Manga")
+        {
+            sb.AppendLine($"<DT><H3>MANGA READ ({now:yy.MM.dd})</H3>");
+            sb.AppendLine("<DL><p>");
+            mangasToDelete = mangaread.ToList(); // 🔑 Snapshot
+            foreach (var manga in mangasToDelete)
+            {
+                var url = $"https://weebcentral.com/chapters/{manga.mangaUrl}";
+                var title = $"{manga.mangaName} (Chapter {manga.mangaChapterNumber}.{manga.mangaChapterUnderNumber})";
+
+                sb.AppendLine($"<DT><A HREF=\"{url}\">{title}</A>");
+            }
+        }
+
+        if (type == "All" || type == "Manwha")
+        {
+            sb.AppendLine($"<DT><H3>MANWHA READ ({now:yy.MM.dd})</H3>");
+            sb.AppendLine("<DL><p>");
+            manwhasToDelete = manwharead.ToList(); // 🔑 Snapshot
+            foreach (var manwha in manwhasToDelete)
+            {
+                var url = $"{manwha.manwhaUrl}";
+                var title = $"{manwha.manwhaName}";
+
+                sb.AppendLine($"<DT><A HREF=\"{url}\">{title}</A>");
+            }
+        }
+
+        if (type == "All" || type == "Anime")
+        {
+            sb.AppendLine($"<DT><H3>ANIME WATCH ({now:yy.MM.dd})</H3>");
+            sb.AppendLine("<DL><p>");
+            animeOpenToWatched = animewatch.ToList(); // 🔑 Snapshot
+            foreach (var anime in animeOpenToWatched)
+            {
+                var url = $"{anime.animeUrl}";
+                var title = $"{anime.animeName}";
+
+                sb.AppendLine($"<DT><A HREF=\"{url}\">{GetAnimeDisplayFromUrl(url)}</A>");
+            }
+        }
+
+        sb.AppendLine("</DL><p>");
+        sb.AppendLine("</DL><p>");
+
+        // 📤 EXPORT
+        var bytes = Encoding.UTF8.GetBytes(sb.ToString());
+        var base64 = Convert.ToBase64String(bytes);
+
+        await JS.InvokeVoidAsync(
+            "downloadFile",
+            $"{folderTitle}.html",
+            "text/html",
+            base64
+        );
+
+        // 🧹 NACH Export löschen
+        if (type == "All" || type == "Manga")
+        {
+            var options = new MangasOptions();
+            foreach (var manga in mangasToDelete)
+            {
+                string result = await options.DeleteMangaRead(manga.mRNumber);
+                TEST = result;
+                await JS.InvokeVoidAsync("OKMeldung");
+
+                // 🔹 kleiner Timeout / Pause (z. B. 200 ms)
+                await Task.Delay(750);
+            }
+        }
+
+        if (type == "All" || type == "Manwha")
+        {
+            var options = new ManwhasOptions();
+            foreach (var manwha in manwhasToDelete)
+            {
+                string result = await options.DeleteManwhaRead(manwha.mWRNumber);
+                TEST = result;
+                await JS.InvokeVoidAsync("OKMeldung");
+
+                // 🔹 kleiner Timeout / Pause (z. B. 200 ms)
+                await Task.Delay(750);
+            }
+        }
+
+        if (type == "All" || type == "Anime")
+        {
+            var options = new AnimesOptions();
+
+            foreach (var anime in animeOpenToWatched)
+            {
+                string result = await options.DeleteAnimeWatch(anime.aWNumber);
+                TEST = result;
+                await JS.InvokeVoidAsync("OKMeldung");
+
+                // 🔹 kleiner Timeout / Pause (z. B. 200 ms)
+                await Task.Delay(750);
+            }
+        }
+
+        TEST = $"Download von {folderTitle} abgeschlossen!";
+        await JS.InvokeVoidAsync("OKMeldung");
+        await ReloadMangaRead();
+        await ReloadManwhaRead();
+        await ReloadAnimeWatchAsync();
+    }
+
+
+    List<DCRGOptions.DCRGPersonCheck> AllPersons = new();
+    List<DCRGOptions.DCRGRelationshipCheck> AllRelationships = new();
+
+    bool IsSortedByJob = false;
+
+    private void ToggleSort()
+    {
+        IsSortedByJob = !IsSortedByJob;
+    }
+
+    private IEnumerable<DCRGOptions.DCRGPersonCheck> DisplayPersons =>
+    IsSortedByJob
+        ? FirstDegreePersons.OrderBy(p => p.job)
+        : FirstDegreePersons;
+
+    private async Task SelectPerson(DCRGOptions.DCRGPersonCheck person)
+    {
+        int personId = person.pId ?? 0;
+
+        SelectedPerson = dcrgpersons.First(p => p.pId == personId);
+
+        FirstDegreePersons = dcrgrelationships
+            .Where(r => r.personAId == personId || r.personBId == personId)
+            .Select(r => r.personAId == personId
+                ? dcrgpersons.First(p => p.pId == r.personBId)
+                : dcrgpersons.First(p => p.pId == r.personAId))
+            .Distinct()
+            .ToList();
+
+        SelectedRelationships = dcrgrelationships
+            .Where(r => r.personAId == personId || r.personBId == personId)
+            .ToList();
+
+        OnNodeClicked(personId);
+        await Task.Delay(200);
+
+        StateHasChanged();
+
+    }
+
+
+    Dictionary<string, string> RelationshipColorMap = new()
+    {
+        ["Paar"] = "#e91e63",                // kräftiges Pink → romantisch
+        ["Alias"] = "#d32f2f",               // dunkleres Rot → geheim / mysteriös
+        ["Detective Boys"] = "#5e3ab8",      // tiefes Violett → Ermittler-Team
+        ["Freunde"] = "#2ecc71",             // helles Grün → Freundschaft
+        ["Verwandte 1. Grades"] = "#3498db", // kräftiges Blau → nahe Verwandte
+        ["Verwandte 2. Grades"] = "#2980b9", // etwas dunkleres Blau → entfernt
+        ["Verwandte 3. Grades"] = "#1f618d", // noch dunkleres Blau → sehr entfernt
+        ["Schwarze Organisation"] = "#000000", // Schwarz → Unterwelt / Kriminell
+        ["Freunde Polizeischule"] = "#1565c0", // dunkles Blau → Schule / Kollegen
+        ["Ermordet"] = "#b71717",             // starkes Blutrot → getötet
+        ["Kollegen"] = "#b6f538", // dunkles Blau → Schule / Kollegen
+        ["Lehrer-Schüler"] = "#89f5f1"             // starkes Blutrot → getötet
+    };
+
+    string RelationClass(string type)
+    {
+        return type switch
+        {
+            "Paar" => "rel-paar",
+            "Alias" => "rel-alias",
+            "Detective Boys" => "rel-detective-boys",
+            "Freunde" => "rel-freunde",
+            "Verwandte 1. Grades" => "rel-family-1",
+            "Verwandte 2. Grades" => "rel-family-2",
+            "Verwandte 3. Grades" => "rel-family-3",
+            "Schwarze Organisation" => "rel-black-org",
+            "Freunde Polizeischule" => "rel-police-school",
+            "Ermordet" => "rel-killed",
+            "Kollegen" => "rel-colleagues",
+            "Lehrer-Schüler" => "rel-teacher-student",
+            _ => "rel-unknown"
+        };
+    }
+
+
+    Dictionary<string, string> JobColorMap = new()
+    {
+        // 🔍 Ermittler & Detektive
+        ["Schülerdetektiv:in"] = "#6f42c1",   // mittleres Violett
+        ["Detektiv:in"] = "#5a2db0",          // dunkles Violett
+        ["Agent:in"] = "#2c0d99",             // tiefes Geheimdienst-Violett
+
+        // 👮 Polizei & Staat
+        ["Polizist:in"] = "#1e90ff",          // kräftiges Blau
+        ["Lehrer:in"] = "#0077b6",            // tiefes Blau
+        ["Anwältin"] = "#0096c7",             // Türkisblau
+
+        // 🧠 Wissenschaft & Technik
+        ["Wissenschaftler:in"] = "#2ecc71",   // helles Grün
+        ["Shōgi-Spieler:in"] = "#16a085",     // Türkis-Grün
+
+        // 🎭 Kunst & Medien
+        ["Schauspieler:in"] = "#e84393",      // Pink
+        ["Magier:in"] = "#8e44ad",            // Mystisch Violett
+        ["Schriftsteller:in"] = "#9b59b6",    // Lila
+
+        // 💰 Reichtum & Elite
+        ["Multimillionär:in"] = "#f1c40f",    // Gold
+
+        // 🕵️ Unterwelt & Kriminalität
+        ["Dieb:in"] = "#c0392b",              // Dunkelrot
+        ["Schwarze Organisation"] = "#000000", // Schwarz
+
+        // 🧍 Allgemein / Neutral
+        ["Schüler:in"] = "#95a5a6",           // Grau
+        ["Bedienstete:r"] = "#7f8c8d",        // Dunkelgrau
+
+        // ❓ Fallback
+        ["Unbekannt"] = "#7f8c8d"             // Neutral
+    };
+
+    string TestGetJobColor = "";
+    string GetJobColor(string job)
+    {
+        if (string.IsNullOrWhiteSpace(job))
+            return "#6b37cc";
+
+        var normalized = job.ToLowerInvariant();
+        TestGetJobColor = "1. " + normalized;
+
+        foreach (var kv in JobColorMap
+         .OrderByDescending(k => k.Key.Length))
+        {
+            var key = kv.Key.ToLowerInvariant();
+
+            if (normalized.Contains(key))
+            {
+                TestGetJobColor += " | match: " + key;
+                return kv.Value;
+            }
+        }
+
+        TestGetJobColor += " | fallback";
+        return "#7f8c8d";
+    }
+
+
+
+    //Beim Kreis-Klick Beziehungsstatus erstellen
+    bool IsCreateRelationMode = false;
+    int? RelationPersonA = null;
+    int? RelationPersonB = null;
+    string SelectedRelationType = "Freunde";
+
+    private int? RID = 1;
+    private int? RID2 = 1;
+    private int? PersonA { get; set; }
+    private int? PersonB { get; set; }
+    private string? Beziehungsstatus;
+
+    Dictionary<string, int> StatusCounts = new();
+    Dictionary<string, int> JobCounts = new();
+
+    bool IsDataReady = false;
+
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        string newStatus = e.Value?.ToString() ?? string.Empty;
+        await TableStatusChange(newStatus);
+    }
+
+    private string TableStatus = "Paar"; // Standard-Filter beim Start
+
+    private async Task TableStatusChange(string status)
+    {
+        TableStatus = status;
+    }
+
+    string GetStatusText(string key)
+    {
+        return key switch
+        {
+            "a" => "ALIVE",
+            "d" => "DEAD",
+            "u" => "UNKNOWN",
+            _ => key
+        };
+    }
+
+
+
+    public async Task SaveRelation()
+    {
+        //zum Testen
+
+        dcrgrelationships.Add(new DCRGOptions.DCRGRelationshipCheck
+        {
+            personAId = RelationPersonA.Value,
+            personBId = RelationPersonB.Value,
+            type = SelectedRelationType
+        });
+
+        string PostAnimeCheck = await DcrgService.PostDCRGRelationship(0, RelationPersonA.Value, RelationPersonB.Value, SelectedRelationType);
+        TEST = PostAnimeCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        //await ReloadAsync();
+        //Richtiges einfügen noch einfügen
+
+        RelationPersonA = null;
+        RelationPersonB = null;
+        IsCreateRelationMode = false;
+
+        InitGraph(); // neu zeichnen
+    }
+
+    public async Task CancelRelation()
+    {
+        RelationPersonA = null;
+        RelationPersonB = null;
+        IsCreateRelationMode = false;
+    }
+
+
+    public class DCRGNode
+    {
+        public int Id { get; set; }
+        public string Label { get; set; }
+    }
+
+    public class DCRGEdge
+    {
+        public int From { get; set; }
+        public int To { get; set; }
+    }
+
+
+    DCRGOptions.DCRGPersonCheck? SelectedPerson;
+    List<DCRGOptions.DCRGPersonCheck> FirstDegreePersons = new();
+    List<DCRGOptions.DCRGRelationshipCheck> SelectedRelationships = new();
+
+    [JSInvokable]
+    public void OnNodeClicked(int personId)
+    {
+        if (IsCreateRelationMode)
+        {
+            if (RelationPersonA == null)
+            {
+                RelationPersonA = personId;
+                return;
+            }
+
+            if (RelationPersonB == null && RelationPersonA != personId)
+            {
+                RelationPersonB = personId;
+            }
+
+            StateHasChanged();
+            return;
+        }
+        // normaler Modus (wie bisher)
+
+        SelectedPerson = dcrgpersons.First(p => p.pId == personId);
+
+        FirstDegreePersons = dcrgrelationships
+            .Where(r => r.personAId == personId || r.personBId == personId)
+            .Select(r => r.personAId == personId
+                ? dcrgpersons.First(p => p.pId == r.personBId)
+                : dcrgpersons.First(p => p.pId == r.personAId))
+            .Distinct()
+            .ToList();
+
+        SelectedRelationships = dcrgrelationships
+            .Where(r => r.personAId == personId || r.personBId == personId)
+            .ToList();
+
+        StateHasChanged();
+    }
+
+
+    private async Task InitGraph()
+    {
+        if (dcrgpersons.Count == 0 || dcrgrelationships.Count == 0)
+            return;
+
+        var nodeData = dcrgpersons
+            .Select(p => new
+            {
+                id = p.pId,
+                label = p.firstname + " " + p.lastname,
+                job = p.job, // z.B. "Student", "Teacher", etc.
+                color = GetJobColor(p.job)
+            })
+            .ToList();
+
+        var edgeData = dcrgrelationships
+            .Select(r => new
+            {
+                from = r.personAId,
+                to = r.personBId,
+                //Da muss ich alle TYPES einzeln einfügen --> wäre gescheit zum überarbeiten!
+                color = RelationshipColorMap.TryGetValue(r.type, out var c)
+                ? c
+                : "#95a5a6",
+
+                //arrows = "to"
+            }).ToList();
+
+        objRef ??= DotNetObjectReference.Create(this);
+
+        await JS.InvokeVoidAsync("DCRG.init", objRef, nodeData, edgeData);
+    }
+
+
+
+    private int testrunsecond = 1;
+    private System.Timers.Timer? timertestrun;
+
+    // Button-Click Event
+    private void buttonOpenVSCode()
+    {
+        string vscodePath = @"C:\Users\nscha\AppData\Local\Programs\Microsoft VS Code\Code.exe";
+        string file1 = $@"{URLs.StandardPath}\tests\AMMVS-NEW.spec.ts";
+        string file2 = $@"{URLs.StandardPath}\tests\Anime_Mangas-Manwhas.spec.ts";
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = vscodePath,
+            Arguments = $"\"{file1}\" \"{file2}\"",
+            UseShellExecute = true
+        });
+    }
+
+    public static class AnsiConverter
+    {
+        public static string ToHtml(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return "";
+
+            string output = input;
+
+            // Farben
+            output = Regex.Replace(output, @"\x1B\[31m", "<span style='color:#e74c3c'>"); // rot
+            output = Regex.Replace(output, @"\x1B\[32m", "<span style='color:#00ff00'>"); // grün
+            output = Regex.Replace(output, @"\x1B\[33m", "<span style='color:#f1c40f'>"); // gelb
+            output = Regex.Replace(output, @"\x1B\[36m", "<span style='color:#00ffff'>"); // cyan/hellblau
+            output = Regex.Replace(output, @"\x1B\[39m", "</span>");
+
+            // Fett
+            output = Regex.Replace(output, @"\x1B\[1m", "<span style='font-weight:bold'>");
+            output = Regex.Replace(output, @"\x1B\[22m", "</span>");
+
+            // Kursiv
+            output = Regex.Replace(output, @"\x1B\[3m", "<span style='font-style:italic'>");
+            output = Regex.Replace(output, @"\x1B\[23m", "</span>");
+
+            // Reset
+            output = Regex.Replace(output, @"\x1B\[0m", "</span>");
+
+            // Zeilenumbrüche
+            return output.Replace("\n", "<br/>").Replace("\r", "");
+        }
+    }
+
+    private List<MyLogEntry> consoleLogs = new List<MyLogEntry>();
+    private string TestRun;
+    private bool TestRunRun = false;
+    //NEU
+    private bool IsTestLocked => TestRunRun;
+    //NEU
+
+    public class DataWrapper
+    {
+        public List<MyLogEntry> Output { get; set; }
+    }
+
+    private async Task LoadLastTestJSON(string message, bool showPopup = true)
+    {
+        try
+        {
+            var response = await Http.GetFromJsonAsync<MyResponseGet>(URLs.PlaywrightURLGetJSON);
+
+            playwrightstatusLogs = new List<TestLogEntry>();
+
+            if (response?.Output != null)
+                playwrightstatusLogs.AddRange(response.Output.Select(o => new TestLogEntry
+                {
+                    Type = o.Type,
+                    Message = o.Message,
+                    Timestamp = DateTime.Now
+                }));
+
+            if (response?.Error != null)
+                playwrightstatusLogs.AddRange(response.Error.Select(e => new TestLogEntry
+                {
+                    Type = e.Type,
+                    Message = e.Message,
+                    Timestamp = DateTime.Now
+                }));
+
+            TEST = message;
+
+            if (showPopup)
+                await JS.InvokeVoidAsync("OKMeldung");
+        }
+        catch (Exception ex)
+        {
+            playwrightstatusLogs = new List<TestLogEntry>
+        {
+            new TestLogEntry
+            {
+                Type = "Error",
+                Message = $"Fehler beim Abrufen der API: {ex.Message}"
+            }
+        };
+        }
+    }
+
+
+    private async Task GetAMMVSJSON()
+    {
+        await LoadLastTestJSON("Daten vom letztem Test-Run geladen!");
+    }
+
+    private string selectedTest = "All"; // Default
+
+
+    private PlaywrightIdFromTo playwrightIdFromTo = new();
+    private string testMode = "all"; // default
+    private int? singleId; private int? rangeFrom; private int? rangeTo;
+
+    private int? lastMangaId;
+    private int? lastManwhaId;
+    private int? lastAnimeId;
+
+    private int? lastIDNumber => selectedTest switch
+    {
+        "MC" => lastMangaId,
+        "MWC" => lastManwhaId,
+        "AC" => lastAnimeId,
+        _ => 1
+    };
+
+
+    private string currentRunId;
+    private bool testRunning = false;
+    private readonly HttpClient httpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+    public string TestRunId;
+    private List<TestLogEntry> playwrightstatusLogs = new List<TestLogEntry>();
+
+    public class PlaywrightStatus
+    {
+        public string RunId { get; set; }
+        public int statusCode { get; set; } // "running", "completed", "failed"
+        public string Output { get; set; }
+        public string Type { get; set; }
+    }
+
+
+    public class TestLogEntry
+    {
+        public string Type { get; set; } = "Info";   // "Info", "Success", "Error"
+        public string Message { get; set; } = "";    // Der eigentliche Text / Log
+        public DateTime Timestamp { get; set; } = DateTime.Now; // Optional, wann der Log-Eintrag erstellt wurde
+    }
+
+    public class PlaywrightIdFromTo
+    {
+        public int? from { get; set; }
+        public int? to { get; set; }
+    }
+
+    private MangasOptions _mangasOptions = new MangasOptions();
+
+    public async Task ChangeRangePlaywrightTest(int? From, int? To)
+    {
+        string PostPIDFTCheck = await _mangasOptions.PostPIDFTCheck(From, To); TEST = PostPIDFTCheck;
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+
+    private async Task RunSelectedTest()
+    {
+        string PostAnimeCheck = "Testauswahl";
+
+        // TESTMODUS → ALL, SINGLE oder RANGE ------------------------------------
+        if (testMode == "all")
+        {
+            // Beide Werte null → API speichert null & Test läuft ohne ID-Filter
+            await ChangeRangePlaywrightTest(null, null);
+            TEST += null + "; " + null;
+            await JS.InvokeVoidAsync("OKMeldung");
+        }
+        else if (testMode == "single")
+        {
+            // Nur eine ID
+            await ChangeRangePlaywrightTest(singleId, null);
+            TEST += singleId + "; " + null;
+            await JS.InvokeVoidAsync("OKMeldung");
+        }
+        else if (testMode == "range")
+        {
+            // From / To Bereich setzen
+            await ChangeRangePlaywrightTest(rangeFrom, rangeTo);
+            TEST += rangeFrom + "; " + rangeTo;
+            await JS.InvokeVoidAsync("OKMeldung");
+        }
+        else
+        {
+            await ChangeRangePlaywrightTest(null, null);
+            PostAnimeCheck = "Unbekannter Testmodus!";
+            TEST = PostAnimeCheck;
+            await JS.InvokeVoidAsync("OKMeldung");
+        }
+
+        //await Task.Delay(250);
+
+        try
+        {
+            // UI vorbereiten
+            TestRunRun = true;
+            testRunning = true;
+            testrunsecond = 1;
+            playwrightstatusLogs = new List<TestLogEntry>();
+            TEST = "Starte Testlauf...";
+            StateHasChanged();
+
+            HttpResponseMessage startResponse;
+
+            // 1️⃣ Test starten – NUR EINMAL!
+            if (selectedTest == "Test")
+            {
+                // 2️⃣ Test run starten -----------------------------------------------------
+                string url = $"{URLs.PlaywrightURLRunTestMC}";
+                startResponse = await httpClient.PostAsync(url, null);
+
+                // 3️⃣ Rückmeldung anzeigen
+                TEST = PostAnimeCheck;
+                await JS.InvokeVoidAsync("OKMeldung");
+            }
+            else
+            {
+                // Normale Tests ------------------------------------------------------------
+                startResponse = await httpClient.PostAsync(
+                    $"{URLs.PlaywrightURLStartPWR}?type={selectedTest}",
+                    null
+                );
+            }
+
+            //startResponse.EnsureSuccessStatusCode();
+            if (startResponse.StatusCode == HttpStatusCode.Conflict)
+            {
+                playwrightstatusLogs.Add(new TestLogEntry
+            {
+                Type = "Warning",
+                Message = "⚠️ Es läuft bereits ein Test!"
+            });
+
+                TEST = "Ein Test läuft bereits.";
+                TestRunRun = false;
+                testRunning = false;
+
+                await JS.InvokeVoidAsync("FehlerMeldung");
+                StateHasChanged();
+                return;
+            }
+
+            startResponse.EnsureSuccessStatusCode();
+
+            // 2️⃣ RunId auslesen
+            var json = await startResponse.Content.ReadAsStringAsync();
+            var result = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+
+            currentRunId = result?["runId"] 
+                ?? throw new Exception("Keine RunId erhalten!");
+
+            TestRunId = currentRunId;
+            TEST = $"Test-Run '{selectedTest}' gestartet!";
+            await JS.InvokeVoidAsync("OKMeldung");
+            StateHasChanged();
+
+            // 3️⃣ Timer starten
+            timertestrun?.Stop();
+            timertestrun?.Dispose();
+            timertestrun = new System.Timers.Timer(1000);
+            timertestrun.Elapsed += (s, e) =>
+            {
+                testrunsecond++;
+                InvokeAsync(StateHasChanged);
+            };
+            timertestrun.Start();
+
+            // 4️⃣ Status-Polling
+            using var pollClient = new HttpClient();
+
+            while (testRunning)
+            {
+                var statusResponse = await pollClient.GetAsync(
+                    $"{URLs.PlaywrightURLGetStatusR}/{currentRunId}");
+
+                if (!statusResponse.IsSuccessStatusCode)
+                {
+                    playwrightstatusLogs.Add(new TestLogEntry 
+                { 
+                    Type = "Error", 
+                    Message = "Fehler beim Statusabruf" 
+                });
+                    break;
+                }
+
+                var statusJson = await statusResponse.Content.ReadAsStringAsync();
+                var status = JsonSerializer.Deserialize<PlaywrightStatus>(statusJson);
+
+                if (status == null)
+                {
+                    playwrightstatusLogs.Add(new TestLogEntry 
+                { 
+                    Type = "Error", 
+                    Message = "Status konnte nicht geladen werden" 
+                });
+                    break;
+                }
+
+                // Test läuft
+                if (status.statusCode == 1)
+                {
+                    await Task.Delay(2000);
+                    await LoadLastTestJSON($"Test-Run '{selectedTest}' läuft - {testrunsecond}s");
+                    await InvokeAsync(StateHasChanged);
+                    await JS.InvokeVoidAsync("scrollLogToBottomVisible", "log-box");
+                }
+                else if (status.statusCode == 2)
+                {
+                    // Test fertig
+                    var message = status.Output;
+
+                    if (string.IsNullOrWhiteSpace(message))
+                    {
+                        await Task.Delay(500);
+                        var checkResponse = await httpClient.GetFromJsonAsync<PlaywrightStatus>(
+                            $"{URLs.PlaywrightURLGetStatusR}/{currentRunId}");
+                        message = checkResponse?.Output ?? "Kein Output";
+                    }
+
+                    TEST = "Test abgeschlossen ✅";
+                    playwrightstatusLogs.Add(new TestLogEntry 
+                { 
+                    Type = "Success", 
+                    Message = message 
+                });
+
+                    testRunning = false;
+
+                    await Task.Delay(1000);
+                    await LoadLastTestJSON($"Test-Run '{selectedTest}' ist fertig!");
+                    await InvokeAsync(StateHasChanged);
+                    await JS.InvokeVoidAsync("scrollLogToBottomVisible", "log-box");
+                }
+
+                await Task.Delay(1000);
+            }
+        }
+        catch (Exception ex)
+        {
+            playwrightstatusLogs.Add(new TestLogEntry 
+        { 
+            Type = "Error", 
+            Message = ex.Message 
+        });
+
+            TEST = $"Fehler: {ex.Message}";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+        }
+        finally
+        {
+            TestRunRun = false;
+            testRunning = false;
+            timertestrun?.Stop();
+            timertestrun?.Dispose();
+            StateHasChanged();
+        }
+    }
+
+
+    //Problem wegen nach 5 Sekunden Forced-Error --> Chat hat evtl lösung
+    /*ALT
+     * private string selectedTest = "All"; // Default-Auswahl
+
+    private async Task RunSelectedTest()
+    {
+        string url = selectedTest switch
+        {
+            "All" => URLs.PlaywrightURLAllRun,
+            "MC" => URLs.PlaywrightURLMCRun,
+            "AC" => URLs.PlaywrightURLACRun,
+            "Gallup" => URLs.PlaywrightURLGaRun,
+            _ => throw new Exception("Unbekannter Test")
+            };
+
+        try
+        {
+            TestRunRun = true;
+            TestRun = "Der Test-Run wird durchgeführt ...";
+            TEST = "Der Test-Run wird durchgeführt!";
+            testrunsecond = 0;
+
+            // Timer starten
+            timertestrun = new System.Timers.Timer(1000); // 1 Sekunde
+            timertestrun.Elapsed += (s, e) =>
+            {
+                testrunsecond++;
+                InvokeAsync(StateHasChanged); // UI jede Sekunde aktualisieren
+                };
+            timertestrun.Start();
+
+            await JS.InvokeVoidAsync("OKMeldung");
+            consoleLogs = new List<MyLogEntry>(); // Logs leeren
+            StateHasChanged();
+
+            var httpClient = new HttpClient
+            {
+                Timeout = TimeSpan.FromMinutes(30)
+                };
+
+            var response = await httpClient.GetFromJsonAsync<MyResponseRun>(url);
+            //var response = await Http.GetFromJsonAsync<MyResponseRun>(url);
+            consoleLogs = new List<MyLogEntry>();
+
+            if (response?.Result?.Data == null)
+            {
+                consoleLogs.Add(new MyLogEntry { Type = "error", Message = "Keine Daten in der API-Antwort." });
+                TEST = "Keine Daten vom Test-Run erhalten!";
+                await JS.InvokeVoidAsync("FehlerMeldung");
+                StateHasChanged();
+                return;
+                }
+
+            // result.data deserialisieren
+            var dataObject = JsonSerializer.Deserialize<DataWrapper>(response.Result.Data);
+
+            if (dataObject?.Output != null)
+            {
+                consoleLogs.AddRange(dataObject.Output);
+                TEST = "Output erfolgreich geladen!";
+                await JS.InvokeVoidAsync("OKMeldung");
+                }
+            else
+            {
+                //TestRun = "Keine Einträge im Output.";
+                TEST = "Test-Run wird durchgeführt ...";
+                await JS.InvokeVoidAsync("OKMeldung");
+                }
+
+            await GetAMMVSJSON();
+            TestRunRun = false;
+            TEST = "Test-Run ist fertig!";
+            timertestrun?.Stop();
+            timertestrun?.Dispose();
+            await JS.InvokeVoidAsync("OKMeldung");
+
+            StateHasChanged();
+            }
+        catch (Exception ex)
+        {
+            consoleLogs = new List<MyLogEntry>
+        {
+            new MyLogEntry { Type = "error", Message = $"Fehler beim Abrufen der API: {ex.Message}" }
+        };
+            TestRunRun = false;
+            TestRun = "Fehler beim Test-Run!";
+            TEST = "Fehler beim Test-Run!";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+            StateHasChanged();
+            }
+        }*/
+
+
+    /*private async Task RunAMMVSAC()
+    {
+        try
+        {
+            var response = await Http.GetFromJsonAsync<MyResponseRun>(URLs.PlaywrightURLACRun);
+    consoleLogs = new List<MyLogEntry>();
+
+            if (response?.Result?.Data == null)
+            {
+                consoleLogs.Add(new MyLogEntry { Type = "error", Message = "Keine Daten in der API-Antwort." });
+                StateHasChanged(); // UI sofort updaten
+                return;
+            }
+
+            // result.data deserialisieren
+            var dataObject = JsonSerializer.Deserialize<DataWrapper>(response.Result.Data);
+
+            if (dataObject?.Output != null)
+            {
+                consoleLogs.AddRange(dataObject.Output);
+                TestRun = "Output hat funktioniert!";
+            }
+
+            TestRun = "Kein JsonSerializer!";
+            await GetAMMVSJSON();
+
+            StateHasChanged(); // UI sofort updaten
+        }
+        catch (Exception ex)
+        {
+            consoleLogs = new List<MyLogEntry>
+        {
+            new MyLogEntry { Type = "error", Message = $"Fehler beim Abrufen der API: {ex.Message}" }
+        };
+            StateHasChanged(); // UI sofort updaten
+        }
+    }*/
+
+    public class MyLogEntry
+    {
+        public string Type { get; set; }
+        public string Message { get; set; }
+        public bool IsError { get; set; }
+    }
+
+    public class MyResponseGet
+    {
+        public List<MyLogEntry> Output { get; set; }
+        public List<MyLogEntry> Error { get; set; }   // Muss string sein
+    }
+
+    public class MyResponseRun
+    {
+        public string Output { get; set; }  // Muss string sein, nicht List<MyLogEntry>
+        public string Error { get; set; }   // Muss string sein
+        public ResultData Result { get; set; }
+    }
+
+    public class ResultData
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; }
+        public string Data { get; set; } // Achtung: ist JSON-String
+    }
+
+    /*public class MyResponse
+    {
+        public List<MyLogEntry> Output { get; set; }
+    }*/
+
+    private int StartTimersTime = 5000;
+    private int TimersTime = 55000; //25000
+    private bool apiStatus;
+    private bool isCheckingApi = false;
+    private List<string> statusLog = new();
+    //private System.Timers.Timer? timer;
+
+    private string LoadError;
+    private string Fehlermeldung = "";
+    private string Ongoing = "ONGOING";
+    private string Finished = "FINISHED";
+
+    private int AnzahlMangaListOngoing;
+    private int AnzahlMangaListFinished;
+    private List<MangasOptions.MangaCheck> mangacheck;
+
+    private int AnzahlMangaRead;
+    private List<MangasOptions.MangaRead> mangaread;
+
+    private int ManwhaOngoing;
+    private int ManwhaFinished;
+    private List<ManwhasOptions.ManwhaCheck> manwhacheck;
+
+    private int AnzahlManwhaRead;
+    private List<ManwhasOptions.ManwhaRead> manwharead;
+
+    private int AnzahlAnimeCheck;
+    private List<AnimesOptions.AnimeCheck> animecheck;
+
+    private int AnzahlAnimeWatch;
+    private int AnzahlAnimeWatchOpen;
+    private int AnzahlAnimeWatchDone;
+    private List<AnimesOptions.AnimeWatch> animewatch;
+
+    private int AnzahlToDosOpen;
+    private int AnzahlToDosDone;
+    private List<ToDosOptions.ToDos> todos;
+
+    private int AnzahlDCRGPersons;
+    private int AnzahlDCRGRelationships;
+    private List<DCRGOptions.DCRGRelationshipCheck> dcrgrelationships;
+    private List<DCRGOptions.DCRGPersonCheck> dcrgpersons;
+
+
+    private System.Timers.Timer? timer;
+    private string connectionStatus = "checking"; // "checking", "online", "offline"
+
+    protected override void OnInitialized()
+    {
+        ApiStatusService.OnStatusChanged += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        timer?.Stop();
+        timer?.Dispose();
+        pollCts?.Cancel();
+        pollCts?.Dispose();
+        pollRunning = false;
+        TimersTime = 0;
+        objRef?.Dispose();
+        ApiStatusService.OnStatusChanged -= StateHasChanged;
+    }
+
+    string Shorten(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        return text.Length > 20 ? text.Substring(0, 20) + "..." : text;
+    }
+
+    private async Task CopyToClipboard(string url, string name)
+    {
+        await JS.InvokeVoidAsync("copyToClipboard", url);
+        TEST = "URL von '" + name +"' kopiert!";
+        await JS.InvokeVoidAsync("OKMeldung");
+    }
+
+    private async void AnimeList()
+    {
+        Navigation.NavigateTo("/AnimeList");
+    }
+    private async void AnimeWatch()
+    {
+        Navigation.NavigateTo("/AnimeWatch");
+    }
+    private async void MangaList()
+    {
+        Navigation.NavigateTo("/MangaList");
+    }
+    private async void MangaRead()
+    {
+        Navigation.NavigateTo("/MangaRead");
+    }
+    private async void ManwhaList()
+    {
+        Navigation.NavigateTo("/ManwhaList");
+    }
+    private async void ManwhaRead()
+    {
+        Navigation.NavigateTo("/ManwhaRead");
+    }
+    private async void ToDos()
+    {
+        Navigation.NavigateTo("/ToDos");
+    }
+    private async void DCRGPerson()
+    {
+        Navigation.NavigateTo("/dcrgperson");
+    }
+    private async void DCRGRelationship()
+    {
+        Navigation.NavigateTo("/dcrgrelationship");
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private bool apiAvailable = false;
+    private bool initialized = false;
+
+    private static bool pollRunning = false;
+    private static CancellationTokenSource? pollCts;
+    private bool disposed = false;
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+    StartPolling();
+        }
+    }
+
+    private void StartPolling()
+    {
+        // Vorherige Polling-Instanz stoppen
+        StopPolling();
+
+        pollCts = new CancellationTokenSource();
+        pollRunning = true;
+
+        _ = PollApiLoop(pollCts.Token);
+    }
+
+    private void StopPolling()
+    {
+        if (pollCts != null)
+        {
+    pollCts.Cancel();      // Alte Loop abbrechen
+    pollCts.Dispose();
+    pollCts = null;
+        }
+        pollRunning = false;
+    }
+
+    private DotNetObjectReference<Startseite>? objRef;
+
+    public class PlaywrightRunInfo
+    {
+        public bool IsRunning { get; set; }
+        public string? RunId { get; set; }
+        public int StatusCode { get; set; }
+        public string? Type { get; set; }
+        public string? Output { get; set; }
+    }
+
+    private async Task PollApiLoop(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested && !disposed)
+        {
+
+    try
+    {
+        if (Http == null) continue;
+
+        var response = await Http.GetAsync($"{URLs.HealthCheckURL}", token);
+        apiAvailable = response.IsSuccessStatusCode;
+        apiStatus = apiAvailable;
+
+        //NEU
+        var testStatusResponse = await Http.GetAsync($"{URLs.PlaywrightURLCurrentRun}", token);
+
+        if (testStatusResponse.IsSuccessStatusCode)
+        {
+            var status = await testStatusResponse.Content
+                .ReadFromJsonAsync<PlaywrightRunInfo>(cancellationToken: token);
+
+            if (status != null)
+            {
+                // Nur aktualisieren, wenn sich was ändert
+                if (status.IsRunning && !TestRunRun)
+                {
+                    TestRunRun = true;
+                    testRunning = true;
+                    TestRunId = status.RunId;
+                    TEST = "Ein Test läuft gerade...";
+
+                        //await LoadLastTestJSON($"Test-Run '{selectedTest}' gerade...");
+                    
+                    playwrightstatusLogs ??= new List<TestLogEntry>();
+                            playwrightstatusLogs.Add(new TestLogEntry
+                            {
+                                Type = "Info",
+                                Message = "Test wurde extern gestartet."
+                            });
+                        }
+                        else if (!status.IsRunning && TestRunRun)
+                        {
+                            TestRunRun = false;
+                            testRunning = false;
+                            TestRunId = null;
+
+                            //await LoadLastTestJSON($"Test-Run '{selectedTest}' ist fertig!");
+
+                            playwrightstatusLogs ??= new List<TestLogEntry>();
+                            playwrightstatusLogs.Add(new TestLogEntry
+                            {
+                                Type = "Success",
+                                Message = status.Output ?? "Test abgeschlossen"
+                            });
+                        }
+                    }
+                }
+                //NEU
+
+
+            if (apiAvailable || !disposed)
+            {
+                await LoadAllDataAsync();
+                IsLoading = false;
+                await InvokeAsync(async () =>
+                {
+                    StateHasChanged();
+                    await InitGraph();
+                });
+
+                // Charts nur laden, wenn API OK
+                HttpResponseMessage GetResponse1 = await Http.GetAsync($"{URLs.MangaCheckURL}");
+                if (GetResponse1.IsSuccessStatusCode)
+                {
+                    await InitializeChartsMangaCheck(mangacheck);
+                }
+                /*HttpResponseMessage GetResponse2 = await Http.GetAsync($"{URLs.MangaReadSortedURL}");
+                if (GetResponse2.IsSuccessStatusCode) {
+                    await InitializeChartsMangaRead(mangaread);
+                    }*/
+                HttpResponseMessage GetResponse3 = await Http.GetAsync($"{URLs.ManwhaCheckURL}");
+                if (GetResponse3.IsSuccessStatusCode)
+                {
+                    await InitializeChartsManwhaCheck(manwhacheck);
+                }
+                /*HttpResponseMessage GetResponse4 = await Http.GetAsync($"{URLs.AnimeCheckURL}");
+                if (GetResponse4.IsSuccessStatusCode) {
+                    await InitializeChartsAnimeCheck(animecheck);
+                    }
+                HttpResponseMessage GetResponse5 = await Http.GetAsync($"{URLs.AnimeWatchURL}");
+                if (GetResponse5.IsSuccessStatusCode) {
+                    await InitializeChartsAnimeWatch(animewatch);
+                    }*/
+                /*HttpResponseMessage GetResponse6 = await Http.GetAsync($"{URLs.ToDosURL}");
+                if (GetResponse6.IsSuccessStatusCode)
+                {
+                    await InitializeChartsToDos(todos);
+                }*/
+            }
+            else
+            {
+                Fehlermeldung = "API nicht erreichbar.";
+                IsLoading = true;
+                await InvokeAsync(StateHasChanged);
+            }
+            /*if (!disposed)
+            {
+                await LoadAllDataAsync();
+                await InvokeAsync(StateHasChanged);
+                }*/
+
+        }
+        catch (TaskCanceledException)
+        {
+            // Stille Beendigung
+            break;
+        }
+        catch (Exception ex)
+        {
+            Fehlermeldung = $"Fehler: {ex.Message}";
+            apiAvailable = false;
+            apiStatus = false;
+            IsLoading = true;
+            await InvokeAsync(StateHasChanged);
+        }
+
+            try
+            {
+                // Delay unter Kontrolle des CancellationTokens
+                await Task.Delay(TimersTime, token);
+            }
+            catch (TaskCanceledException)
+            {
+                break; // sofort abbrechen, wenn Seite verlassen wird
+            }
+        }
+    }
+
+    private async Task LoadAllDataAsync()
+    {
+        await Task.Delay(StartTimersTime);
+
+        DateOnly heute = DateOnly.FromDateTime(DateTime.UtcNow);
+        DateOnly grenze = heute.AddDays(-14);
+
+        MangasOptions m1 = new MangasOptions();
+        mangacheck = await m1.HoleAlleMangaCheck();
+        AnzahlMangaListOngoing = mangacheck.Count(a => a.mangaStatus == Ongoing);
+        AnzahlMangaListFinished = mangacheck.Count(a => a.mangaStatus == Finished);
+        lastMangaId= mangacheck.Max(a => a.mCNumber);
+
+        MangasOptions m2 = new MangasOptions();
+        mangaread = await m2.HoleAlleMangaRead();
+        AnzahlMangaRead = mangaread.Count();
+        mangaread = mangaread?.OrderBy(m => m.mangaName).ThenBy(m => m.mangaChapterNumber).ThenBy(m => m.mangaChapterUnderNumber).ToList();
+
+        ManwhasOptions m3 = new ManwhasOptions();
+        manwhacheck = await m3.HoleAlleManwhaCheck();
+        AnzahlMangaListOngoing = manwhacheck.Count(a => a.manwhaStatus == Ongoing);
+        AnzahlMangaListFinished = manwhacheck.Count(a => a.manwhaStatus == Finished);
+        lastManwhaId = manwhacheck.Max(a => a.manwhaNumber);
+        
+        ManwhasOptions m4 = new ManwhasOptions();
+        manwharead = await m4.HoleAlleManwhaRead();
+        AnzahlManwhaRead = manwharead.Count();
+        manwharead = manwharead?.OrderBy(m => m.manwhaName).ThenBy(m => m.manwhaUrl).ToList();
+
+        
+        //MangasOptions opt = new MangasOptions();
+        //playwrightIdFromTo = await opt.HoleAlleDatenPIDFT();
+
+        // Werte in UI-Felder laden
+        singleId = playwrightIdFromTo.from;
+        rangeFrom = playwrightIdFromTo.from;
+        rangeTo = playwrightIdFromTo.to;
+
+
+        AnimesOptions a1 = new AnimesOptions();
+        animecheck = await a1.HoleAlleAnimeCheck();
+        AnzahlAnimeCheck = animecheck.Count();
+        animecheck = animecheck?.OrderBy(a => a.animeName).ThenBy(a => a.animeArt).ToList();
+        lastAnimeId = animecheck.Max(a => a.aCNumber);
+
+        AnimesOptions a2 = new AnimesOptions();
+        animewatch = await a2.HoleAlleAnimeWatch();
+        AnzahlAnimeWatch = animewatch.Count();
+        AnzahlAnimeWatchOpen = animewatch.Count(a => a.animeAngeschaut == false);
+        AnzahlAnimeWatchDone = animewatch.Count(a => a.animeAngeschaut == true);
+
+        ToDosOptions t1 = new ToDosOptions();
+        todos = await t1.HoleAlleToDos();
+        AnzahlMangaListOngoing = todos.Count(a => a.erledigt == true);
+        AnzahlMangaListFinished = todos.Count(a => a.erledigt == false);
+
+
+        //DCRGOptions d1 = new DCRGOptions();
+        dcrgpersons = await DcrgService.HoleAlleDCRGPerson();
+        dcrgrelationships = await DcrgService.HoleAlleDCRGRelationship();
+        AnzahlDCRGPersons = dcrgpersons.Count();
+        AnzahlDCRGRelationships = dcrgrelationships.Count();
+        StatusCounts = dcrgrelationships
+                    .GroupBy(p => p.type)
+                    .ToDictionary(g => g.Key, g => g.Count());
+        JobCounts = dcrgpersons
+                    .GroupBy(p => p.job)
+                    .ToDictionary(g => g.Key, g => g.Count());
+        IsDataReady = true;
+
+        // Statuszählung nur, wenn Daten vorhanden
+        if (dcrgrelationships != null)
+        {
+            StatusCounts = dcrgrelationships
+                .GroupBy(p => p.type)
+                .ToDictionary(g => g.Key, g => g.Count());
+
+                RID2 = 0;
+        }
+        else
+        {
+            StatusCounts = new Dictionary<string, int>();
+        }
+
+        if (dcrgpersons != null)
+        {
+            JobCounts = dcrgpersons
+                        .GroupBy(p => p.job)
+                        .ToDictionary(g => g.Key, g => g.Count());
+
+            TEST = "ERROR";
+        }
+        else
+        {
+            JobCounts = new Dictionary<string, int>();
+        }
+        ApplyFilter(); // Filter anwenden
+    }
+
+    private string searchTerm = "";
+    private List<DCRGOptions.DCRGRelationshipCheck> filteredDCRGRelationshipcheck = new();
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredDCRGRelationshipcheck = dcrgrelationships?.ToList() ?? new();
+        }
+        else
+        {
+            filteredDCRGRelationshipcheck = dcrgrelationships?
+                .Where(a => a.type != null &&
+                            a.type.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new();
+        }
+    }
+
+
+    private object? chartInstanceManga;
+    private object? chartInstanceManwha;
+    private object? chartInstanceToDos;
+
+    private async Task InitializeChartsMangaCheck(List<MangasOptions.MangaCheck> mangac)
+    {
+        if (mangac == null || !mangac.Any())
+        {
+            Console.WriteLine("Keine Benutzerdaten vorhanden.");
+            return;
+        }
+
+        // Gruppiere Benutzer nach Rollen und zähle die Vorkommen
+        var roleCounts = mangac
+            .Where(u => !string.IsNullOrEmpty(u.mangaStatus)) // Nur gültige Rollen berücksichtigen
+            .GroupBy(u => u.mangaStatus)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var colorMap = new Dictionary<string, (string bg, string border)>
+        {
+            { "ONGOING", ("rgba(12, 164, 44)", "rgba(12, 164, 44, 1)") },           // grün
+            { "FINISHED", ("rgba(183, 23, 23)", "rgba(183, 23, 23, 1)") },          // rot
+            { "HIATUS", ("rgba(231, 169, 4)", "rgba(231, 169, 4, 1)") },            // orange
+            { "NEW_CHAPTER", ("rgba(221, 230, 13)", "rgba(221, 230, 13, 1)") },       // gelb
+            { "NEW", ("rgba(221, 230, 13)", "rgba(221, 230, 13, 1)") },             // gelb
+        };
+
+        if (!roleCounts.Any())
+        {
+            Console.WriteLine("Keine gültigen Rollen vorhanden.");
+            return;
+        }
+
+        var labels = roleCounts.Keys.ToArray();
+        var data = roleCounts.Values.ToArray();
+
+        var backgroundColors = labels
+            .Select(label => colorMap.ContainsKey(label.ToUpper()) ? colorMap[label.ToUpper()].bg : "rgba(200, 200, 200)")
+            .ToArray();
+
+        var borderColors = labels
+            .Select(label => colorMap.ContainsKey(label.ToUpper()) ? colorMap[label.ToUpper()].border : "rgba(200, 200, 200, 1)")
+            .ToArray();
+
+        var chartData = new
+        {
+            labels,
+            datasets = new[]
+            {
+            new {
+                data,
+                backgroundColor = backgroundColors.Take(labels.Length).ToArray(),
+                borderColor = borderColors.Take(labels.Length).ToArray(),
+                borderWidth = 1
+                }
+            }
+        };
+
+        if (chartInstanceManga != null)
+        {
+            await JS.InvokeVoidAsync("destroyChart", "MangaCheckChart");
+        }
+
+        await JS.InvokeVoidAsync("drawPieChart", "MangaCheckChart", chartData);
+        chartInstanceManga = true;
+    }
+
+    private async Task InitializeChartsManwhaCheck(List<ManwhasOptions.ManwhaCheck> manwhac)
+    {
+        if (manwhac == null || !manwhac.Any())
+        {
+            Console.WriteLine("Keine Benutzerdaten vorhanden.");
+            return;
+        }
+
+        // Gruppiere Benutzer nach Rollen und zähle die Vorkommen
+        var roleCounts = manwhac
+            .Where(u => !string.IsNullOrEmpty(u.manwhaStatus)) // Nur gültige Rollen berücksichtigen
+            .GroupBy(u => u.manwhaStatus)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var colorMap = new Dictionary<string, (string bg, string border)>
+        {
+            { "ONGOING", ("rgba(12, 164, 44)", "rgba(12, 164, 44, 1)") },           // grün
+            { "FINISHED", ("rgba(183, 23, 23)", "rgba(183, 23, 23, 1)") },          // rot
+            { "HIATUS", ("rgba(231, 169, 4)", "rgba(231, 169, 4, 1)") },            // orange
+            { "NEW_CHAP", ("rgba(221, 230, 13)", "rgba(221, 230, 13, 1)") },       // gelb
+            { "NEW", ("rgba(221, 230, 13)", "rgba(221, 230, 13, 1)") },             // gelb
+        };
+
+        if (!roleCounts.Any())
+        {
+            Console.WriteLine("Keine gültigen Rollen vorhanden.");
+            return;
+        }
+
+        var labels = roleCounts.Keys.ToArray();
+        var data = roleCounts.Values.ToArray();
+
+        var backgroundColors = labels
+            .Select(label => colorMap.ContainsKey(label.ToUpper()) ? colorMap[label.ToUpper()].bg : "rgba(200, 200, 200)")
+            .ToArray();
+
+        var borderColors = labels
+            .Select(label => colorMap.ContainsKey(label.ToUpper()) ? colorMap[label.ToUpper()].border : "rgba(200, 200, 200, 1)")
+            .ToArray();
+
+        var chartData = new
+        {
+            labels,
+            datasets = new[]
+            {
+        new {
+            data,
+            backgroundColor = backgroundColors.Take(labels.Length).ToArray(),
+            borderColor = borderColors.Take(labels.Length).ToArray(),
+            borderWidth = 1
+        }
+    }
+        };
+
+        if (chartInstanceManwha != null)
+        {
+            await JS.InvokeVoidAsync("destroyChart", "ManwhaCheckChart");
+        }
+
+        await JS.InvokeVoidAsync("drawPieChart", "ManwhaCheckChart", chartData);
+        chartInstanceManwha = true;
+    }
+
+    private async Task InitializeChartsToDos(List<ToDosOptions.ToDos> todo)
+    {
+
+        if (todo == null || !todo.Any())
+        {
+            Console.WriteLine("Keine Benutzerdaten vorhanden.");
+            return;
+        }
+
+        // Konvertiere den bool-Wert in Strings "Ja" und "Nein"
+        var ErledigtJa = todo.Count(u => u.erledigt == true); // Zählt die "Ja"-Personen
+        var ErledigtNein = todo.Count(u => u.erledigt == false); // Zählt die "Nein"-Personen
+
+        if (ErledigtJa == 0 && ErledigtNein == 0)
+        {
+            Console.WriteLine("Keine gültigen Daten vorhanden.");
+            return;
+        }
+
+        var labels = new[] { "To Dos" };
+
+        var chartData = new
+        {
+            labels = labels, // Labels für die Kategorien
+            datasets = new[]
+            {
+            new
+            {
+                label = "Erledigt",
+                data = new[] {ErledigtJa },
+                backgroundColor = "rgba(12, 164, 44)", // Grün
+                borderColor = "rgba(12, 164, 44, 1)",
+                borderWidth = 1
+            },
+            new
+            {
+                label = "Nicht Erledigt",
+                data = new[] {ErledigtNein },
+                backgroundColor = "rgba(183, 23, 23)", // Rot
+                borderColor = "rgba(183, 23, 23, 1)",
+                borderWidth = 1
+            }
+        }
+        };
+
+        if (chartInstanceToDos != null)
+        {
+            await JS.InvokeVoidAsync("destroyChart", "ToDosChart");
+        }
+
+        await JS.InvokeVoidAsync("drawBarChart", "ToDosChart", chartData);
+        chartInstanceToDos = true;
+    }
+
+
+    public string TEST = "";
+
+
+    private async Task MangaReadDone(MangasOptions.MangaRead manga)
+    {
+        if (manga == null)
+        {
+            TEST = "Kein Manga übergeben.";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+            return;
+        }
+
+        MangasOptions options = new MangasOptions();
+            string result = await options.DeleteMangaRead(manga.mRNumber);
+        TEST = result;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        await ReloadMangaRead();
+    }
+
+    private async Task ManwhaReadDone(ManwhasOptions.ManwhaRead manwha)
+    {
+        if (manwha == null)
+        {
+            TEST = "Kein Manwha übergeben.";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+            return;
+        }
+
+        ManwhasOptions options = new ManwhasOptions();
+            string result = await options.DeleteManwhaRead(manwha.mWRNumber);
+        TEST = result;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        await ReloadManwhaRead();
+    }
+
+    private async Task ReloadMangaRead()
+    {
+        MangasOptions m1 = new MangasOptions();
+        mangaread = await m1.HoleAlleMangaRead();
+        AnzahlMangaRead = mangaread.Count();
+        mangaread = mangaread?.OrderBy(m => m.mangaName).ThenBy(m => m.mangaChapterNumber).ThenBy(m => m.mangaChapterUnderNumber).ToList();
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.MangaReadSortedURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.MangaReadSortedURL + "; " + GetResponse.StatusCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+        }
+    }
+
+    private async Task ReloadManwhaRead()
+    {
+        ManwhasOptions m1 = new ManwhasOptions();
+        manwharead = await m1.HoleAlleManwhaRead();
+        AnzahlManwhaRead = manwharead.Count();
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.ManwhaReadSortedURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.ManwhaReadSortedURL + "; " + GetResponse.StatusCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+        }
+    }
+
+    private async void AnimeWatchOpenToDone(AnimesOptions.AnimeWatch anime)
+    {
+        if (anime == null)
+        {
+            TEST = "Kein Anime übergeben.";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+            return;
+        }
+
+        AnimesOptions options = new AnimesOptions();
+            string result = await options.PutAnimeWatch(anime.aWNumber, anime.animeName, anime.animeUrl, true);
+        TEST = result;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        await ReloadAnimeWatchAsync();
+    }
+
+    private async void AnimeWatchDoneToDelete(AnimesOptions.AnimeWatch anime)
+    {
+        if (anime == null)
+        {
+            TEST = "Kein Anime übergeben.";
+            await JS.InvokeVoidAsync("FehlerMeldung");
+            return;
+        }
+
+        AnimesOptions options = new AnimesOptions();
+            string DeleteAnimeWatch = await options.DeleteAnimeWatch(anime.aWNumber);
+        TEST = DeleteAnimeWatch;
+        await JS.InvokeVoidAsync("OKMeldung");
+
+        await ReloadAnimeWatchAsync();
+    }
+
+    private async Task ReloadAnimeWatchAsync()
+    {
+        AnimesOptions a1 = new AnimesOptions();
+        animewatch = await a1.HoleAlleAnimeWatch();
+        AnzahlAnimeWatch = animewatch.Count();
+        AnzahlAnimeWatchOpen = animewatch.Count(a => a.animeAngeschaut == false);
+        AnzahlAnimeWatchDone = animewatch.Count(a => a.animeAngeschaut == true);
+
+        try
+        {
+            HttpClient client = new HttpClient();
+            HttpResponseMessage GetResponse = await client.GetAsync($"{URLs.AnimeWatchSortedURL}");
+
+            if (GetResponse.IsSuccessStatusCode)
+            {
+                var responseBody = await GetResponse.Content.ReadAsStringAsync();
+                if (TEST == "")
+                {
+                    TEST = "Alle Datensätze werden angezeigt!";
+                }
+            }
+            else
+            {
+                TEST = "Error IsSuccessStatusCode = false: " + URLs.AnimeWatchSortedURL + "; " + GetResponse.StatusCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            TEST = $"Fehler beim Laden der Daten: {ex.Message}";
+        }
+    }
+}
